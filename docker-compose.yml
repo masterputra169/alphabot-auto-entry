@@ -1,0 +1,14 @@
+services:
+  alphabot-bot:
+    build: .
+    container_name: alphabot-auto-entry
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - DATA_DIR=/app/data
+      - PORT=3000
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data

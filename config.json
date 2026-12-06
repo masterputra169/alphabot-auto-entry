@@ -34,5 +34,52 @@
     "discordId": null,
     "twitterId": null,
     "telegramId": null
+  },
+  "research": {
+    "enabled": true,
+    "autoResearchWins": true,
+    "radarEnabled": true,
+    "radarIntervalHours": 12,
+    "radarMaxProjectsPerCycle": 5,
+    "radarMinEntries": 25,
+    "cacheHours": 72,
+    "watchedKols": [
+      "frankdegods",
+      "dingalingts",
+      "gmoneyNFT",
+      "osf_rekt",
+      "CirrusNFT",
+      "beaniemaxi",
+      "punk9059",
+      "zeneca",
+      "seedphrase",
+      "pranksy",
+      "waleswoosh",
+      "ansem",
+      "blknoiz06",
+      "threadguy",
+      "keoneHD",
+      "jessepollak",
+      "cygaar",
+      "iglooinc",
+      "pudgypenguins",
+      "LucaNetz",
+      "0xMert_",
+      "cobie",
+      "farokh",
+      "degentradingLSD"
+    ],
+    "preferredChains": [
+      "ETH",
+      "SOL",
+      "BASE",
+      "ABS",
+      "MONAD",
+      "MEGA",
+      "HYPE",
+      "BTC",
+      "BERA",
+      "RH"
+    ]
   }
 }

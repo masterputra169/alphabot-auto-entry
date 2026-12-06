@@ -76,6 +76,7 @@ describe('server', () => {
     expect(body.attempted).toBe(3);
     expect(body.entered).toBe(2);
     expect(body.won).toBe(1);
+    expect(body.pendingVerification).toBe(0);
     expect(body.blockedBy).toEqual({ opportunity_ended: 1 });
     expect(body.blockedByTask).toEqual({ discord: 4 });
     expect(body.blockingServers).toEqual([
@@ -186,5 +187,215 @@ describe('server', () => {
   it('returns 404 for unknown routes', async () => {
     const { base } = start();
     expect((await fetch(`${base}/nope`)).status).toBe(404);
+  });
+
+  it('serves /research and protects /api/research when RESEARCH_PIN is set', async () => {
+    const researchManual = vi.fn(async (query: string) => ({
+      id: 'manual-1',
+      project: { name: query },
+      overallScore: 72,
+      verdict: 'CHASE_WL',
+    }));
+    const scan = vi.fn(async () => []);
+    const { base } = start({
+      config: config({ researchPin: '123456' }),
+      research: {
+        researcher: { researchManual } as never,
+        radar: { scan } as never,
+        store: { list: () => [], size: 0 } as never,
+        capabilities: {
+          freeX: true, llm: true, llmModel: 'gemini:gemini-2.5-flash', sorsa: true, twitterApiIo: false,
+        },
+      },
+    });
+
+    const html = await (await fetch(`${base}/research`)).text();
+    expect(html).toContain('Security PIN');
+
+    expect((await fetch(`${base}/api/research`)).status).toBe(401);
+
+    const loginRes = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pin: '123456' }),
+    });
+    expect(loginRes.status).toBe(200);
+    const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+    const listRes = await fetch(`${base}/api/research`, { headers: { cookie } });
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json();
+    expect(listBody.capabilities.llm).toBe(true);
+
+    const postRes = await fetch(`${base}/api/research`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ query: '@moonterium' }),
+    });
+    expect(postRes.status).toBe(200);
+    expect(researchManual).toHaveBeenCalledWith('@moonterium', { force: true, notify: false });
+
+    const radarRes = await fetch(`${base}/api/radar/run`, {
+      method: 'POST',
+      headers: { cookie },
+    });
+    expect(radarRes.status).toBe(200);
+    expect(scan).toHaveBeenCalledWith({ forceNotify: true });
+  });
+
+  it('supports dynamic pinAuth and clears sessions on password rotation', async () => {
+    let activePin = 'INIT1234';
+    let triggerRotate: (() => void) | undefined;
+    const { base } = start({
+      pinAuth: {
+        required: true,
+        verify: (candidate) => candidate === activePin,
+        onRotate: (cb) => { triggerRotate = cb; },
+      },
+      research: {
+        researcher: { researchManual: vi.fn() } as never,
+        radar: { scan: vi.fn(async () => []) } as never,
+        store: { list: () => [], size: 0 } as never,
+        capabilities: { freeX: true, llm: false, llmModel: null, sorsa: false, twitterApiIo: false },
+      },
+    });
+
+    const badLogin = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pin: 'WRONG' }),
+    });
+    expect(badLogin.status).toBe(401);
+
+    const okLogin = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pin: 'INIT1234' }),
+    });
+    expect(okLogin.status).toBe(200);
+    const cookie = okLogin.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+    expect((await fetch(`${base}/api/research`, { headers: { cookie } })).status).toBe(200);
+
+    // Rotate password -> existing session cookie is invalidated.
+    activePin = 'NEXT5678';
+    triggerRotate?.();
+    expect((await fetch(`${base}/api/research`, { headers: { cookie } })).status).toBe(401);
+
+    const newLogin = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pin: 'NEXT5678' }),
+    });
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('returns botStats and handles bookmark/delete endpoints', async () => {
+    const setBookmark = vi.fn(async (id: string, bookmarked: boolean) => ({
+      id,
+      bookmarked,
+      project: { name: 'Alpha' },
+    }));
+    const deleteReport = vi.fn(async () => true);
+
+    const { base } = start({
+      research: {
+        researcher: { researchManual: vi.fn() } as never,
+        radar: { scan: vi.fn(async () => []) } as never,
+        store: { list: () => [], size: 0, setBookmark, deleteReport } as never,
+        capabilities: { freeX: true, llm: false, llmModel: null, sorsa: false, twitterApiIo: false },
+      },
+    });
+
+    const listRes = await (await fetch(`${base}/api/research`)).json();
+    expect(listRes.botStats).toEqual({
+      entered: 2,
+      won: 1,
+      pending: 0,
+      getBudgetRemaining: 27,
+      getBudgetMax: 28,
+    });
+
+    const bmRes = await fetch(`${base}/api/research/bookmark`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'p1', bookmarked: true }),
+    });
+    expect(bmRes.status).toBe(200);
+    expect(setBookmark).toHaveBeenCalledWith('p1', true);
+
+    const delRes = await fetch(`${base}/api/research/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'p1' }),
+    });
+    expect(delRes.status).toBe(200);
+    expect(deleteReport).toHaveBeenCalledWith('p1');
+  });
+
+  it('enforces security headers, login rate limiting, auth on /discord/connect, and minimal external /health', async () => {
+    const { base } = start({
+      pinAuth: {
+        required: true,
+        verify: (candidate) => candidate === 'SECRET99',
+      },
+      research: {
+        researcher: { researchManual: vi.fn() } as never,
+        radar: { scan: vi.fn(async () => []) } as never,
+        store: { list: () => [], size: 0 } as never,
+        capabilities: { freeX: true, llm: false, llmModel: null, sorsa: false, twitterApiIo: false },
+      },
+    });
+
+    const uiRes = await fetch(`${base}/research`);
+    expect(uiRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(uiRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(uiRes.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(uiRes.headers.get('cache-control')).toBe('no-store');
+
+    const unauthConnect = await fetch(`${base}/discord/connect`, { redirect: 'manual' });
+    expect(unauthConnect.status).toBe(401);
+
+    const extHealth = await fetch(`${base}/health`, {
+      headers: { 'cf-connecting-ip': '203.0.113.10' },
+    });
+    expect(extHealth.status).toBe(200);
+    const extHealthBody = await extHealth.json() as Record<string, unknown>;
+    expect(extHealthBody.ok).toBe(true);
+    expect(typeof extHealthBody.uptimeSeconds).toBe('number');
+    expect(extHealthBody).not.toHaveProperty('entered');
+    expect(extHealthBody).not.toHaveProperty('blockedBy');
+
+    for (let i = 0; i < 5; i += 1) {
+      const fail = await fetch(`${base}/api/research/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.77' },
+        body: JSON.stringify({ pin: 'WRONG' }),
+      });
+      expect(fail.status).toBe(401);
+    }
+    const locked = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.77' },
+      body: JSON.stringify({ pin: 'SECRET99' }),
+    });
+    expect(locked.status).toBe(429);
+
+    const okLogin = await fetch(`${base}/api/research/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.88' },
+      body: JSON.stringify({ pin: 'SECRET99' }),
+    });
+    expect(okLogin.status).toBe(200);
+    const setCookie = okLogin.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('SameSite=Strict');
+    expect(setCookie).toContain('Secure');
+    const cookie = setCookie.split(';')[0] ?? '';
+
+    const authHealth = await fetch(`${base}/health`, {
+      headers: { 'cf-connecting-ip': '203.0.113.88', cookie },
+    });
+    const authHealthBody = await authHealth.json() as Record<string, unknown>;
+    expect(authHealthBody).toHaveProperty('entered');
   });
 });

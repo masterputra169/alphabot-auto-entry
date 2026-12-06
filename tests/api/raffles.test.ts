@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  blockersFrom, getRaffleWithRequirements, listActiveRaffles, register,
+  blockersFrom, getRaffleWithRequirements, isPendingRegistrationMessage,
+  listActiveRaffles, listPendingEntries, register,
 } from '../../src/api/raffles.js';
 import { ApiError, type AlphabotClient } from '../../src/api/client.js';
 
@@ -35,6 +36,20 @@ describe('listActiveRaffles', () => {
   it('returns an empty array when the API returns no data', async () => {
     const client = fakeClient({ get: vi.fn(async () => undefined) });
     await expect(listActiveRaffles(client)).resolves.toEqual([]);
+  });
+
+  it('supports newest sort order and pagination', async () => {
+    const get = vi.fn(async () => ({ raffles: [{ slug: 'new-1' }] }));
+    const raffles = await listActiveRaffles(fakeClient({ get }), { sort: 'newest', pageNum: 1 });
+    expect(raffles).toEqual([{ slug: 'new-1' }]);
+    expect(get).toHaveBeenCalledWith('raffles', {
+      status: 'active',
+      filter: 'unregistered',
+      sort: 'newest',
+      sortDir: -1,
+      pageSize: 50,
+      pageNum: 1,
+    });
   });
 });
 
@@ -177,5 +192,31 @@ describe('register', () => {
     await expect(register(fakeClient({ post }), { slug: 's' })).resolves.toEqual({
       success: true, entries: null, reason: null, resultMd: null, blockers: [],
     });
+  });
+});
+
+describe('listPendingEntries', () => {
+  it('queries filter=pending newest first', async () => {
+    const get = vi.fn(async () => ({ raffles: [{ slug: 'p1', entry: { entries: 1 } }] }));
+    const client = fakeClient({ get });
+
+    const raffles = await listPendingEntries(client, { pageSize: 25 });
+
+    expect(raffles).toEqual([{ slug: 'p1', entry: { entries: 1 } }]);
+    expect(get).toHaveBeenCalledWith('raffles', {
+      filter: 'pending',
+      sort: 'newest',
+      sortDir: -1,
+      pageSize: 25,
+      pageNum: 0,
+    });
+  });
+});
+
+describe('isPendingRegistrationMessage', () => {
+  it('matches pending registration messages case-insensitively', () => {
+    expect(isPendingRegistrationMessage("Alphabot request failed: User's registration is pending")).toBe(true);
+    expect(isPendingRegistrationMessage('validation_failed')).toBe(false);
+    expect(isPendingRegistrationMessage(null)).toBe(false);
   });
 });

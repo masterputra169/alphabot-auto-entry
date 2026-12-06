@@ -3,6 +3,7 @@ import { AlphabotClient } from './api/client.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { BlockerReport } from './core/blocker-report.js';
 import { EntryQueue } from './core/entry-queue.js';
+import { PendingVerifier } from './core/pending-verifier.js';
 import { Poller } from './core/poller.js';
 import { EntryStore } from './core/store.js';
 import { GuildDirectory } from './discord/guilds.js';
@@ -10,6 +11,14 @@ import type { OAuthConfig } from './discord/oauth.js';
 import { log, registerSecret } from './logger.js';
 import { DiscordNotifier } from './notify/discord.js';
 import { WinAnnouncer } from './notify/win-announcer.js';
+import { ProjectResearcher } from './research/engine.js';
+import { LlmResearchClient } from './research/llm-client.js';
+import { MintReminder } from './research/mint-reminder.js';
+import { AlphaRadar } from './research/radar.js';
+import { SecurityAndPulseClient } from './research/security-and-pulse.js';
+import { ResearchStore } from './research/store.js';
+import { XResearchClient } from './research/x-client.js';
+import { ResearchPinRotator } from './webhook/pin-rotator.js';
 import { createServer } from './webhook/server.js';
 
 function oauthFrom(config: AppConfig): OAuthConfig | null {
@@ -30,6 +39,13 @@ async function main(): Promise<void> {
   registerSecret(loaded.env.notifyWebhookUrl);
   registerSecret(loaded.env.winWebhookUrl);
   registerSecret(loaded.env.rafflePassword);
+  registerSecret(loaded.env.researchWebhookUrl);
+  registerSecret(loaded.env.mintWebhookUrl);
+  registerSecret(loaded.env.pinWebhookUrl);
+  registerSecret(loaded.env.researchPin);
+  registerSecret(loaded.env.llmApiKey);
+  registerSecret(loaded.env.sorsaApiKey);
+  registerSecret(loaded.env.twitterApiIoKey);
 
   const dryRun = process.argv.includes('--dry-run') || loaded.entry.dryRun;
   const config: AppConfig = dryRun
@@ -38,9 +54,13 @@ async function main(): Promise<void> {
 
   const client = new AlphabotClient({ apiKey: config.env.alphabotApiKey });
   const store = await EntryStore.open(config.env.dataDir);
+  const researchStore = await ResearchStore.open(config.env.dataDir);
   const notifier = new DiscordNotifier({
     webhookUrl: config.env.notifyWebhookUrl,
     winWebhookUrl: config.env.winWebhookUrl,
+    researchWebhookUrl: config.env.researchWebhookUrl,
+    mintWebhookUrl: config.env.mintWebhookUrl,
+    pinWebhookUrl: config.env.pinWebhookUrl,
     winMention: config.env.winMention,
   });
 
@@ -72,7 +92,43 @@ async function main(): Promise<void> {
   });
 
   poller = new Poller({ config, client, queue, store });
+  const pending = new PendingVerifier({
+    client,
+    store,
+    notifier,
+    intervalSeconds: config.poll.intervalSeconds,
+    pageSize: config.poll.pageSize,
+  });
   const blockers = new BlockerReport({ config, client, store });
+  const xClient = new XResearchClient({
+    sorsaApiKey: config.env.sorsaApiKey,
+    twitterApiIoKey: config.env.twitterApiIoKey,
+    watchedKols: config.research.watchedKols,
+  });
+  const llmClient = new LlmResearchClient({
+    provider: config.env.llmProvider,
+    apiKey: config.env.llmApiKey,
+    baseUrl: config.env.llmBaseUrl,
+    model: config.env.llmModel,
+  });
+  const pulseClient = new SecurityAndPulseClient();
+  const researcher = new ProjectResearcher({
+    config,
+    client,
+    store: researchStore,
+    xClient,
+    pulseClient,
+    llmClient,
+    notifier,
+  });
+  const radar = new AlphaRadar({
+    config,
+    client,
+    researcher,
+    store: researchStore,
+    notifier,
+  });
+  const mintReminder = new MintReminder({ store: researchStore, notifier });
   const wins = new WinAnnouncer({
     store,
     notifier,
@@ -80,7 +136,18 @@ async function main(): Promise<void> {
     intervalSeconds: config.poll.intervalSeconds,
     reconcileHours: config.poll.reconcileWinsHours,
     pageSize: config.poll.pageSize,
+    onWin: async (raffle) => {
+      await researcher.researchWonRaffle(raffle);
+    },
   });
+
+  const researchUrl = config.env.publicBaseUrl ? `${config.env.publicBaseUrl}/research` : null;
+  const pinRotator = config.env.pinWebhookUrl
+    ? await ResearchPinRotator.open(config.env.dataDir, {
+      rotateHours: config.env.researchPinRotateHours,
+      notify: (pin, expiresAt) => notifier.researchPinRotated(pin, expiresAt, researchUrl),
+    })
+    : null;
 
   const server = createServer({
     config,
@@ -90,6 +157,19 @@ async function main(): Promise<void> {
     store,
     client,
     blockers,
+    research: {
+      researcher,
+      radar,
+      store: researchStore,
+      capabilities: {
+        freeX: xClient.hasFreeProviders,
+        llm: llmClient.enabled,
+        llmModel: llmClient.modelName,
+        sorsa: xClient.hasSorsa,
+        twitterApiIo: xClient.hasTwitterApiIo,
+      },
+    },
+    pinAuth: pinRotator ?? undefined,
     startedAt: Date.now(),
   });
 
@@ -106,6 +186,7 @@ async function main(): Promise<void> {
   if (process.argv.includes('--once')) {
     await poller.runOnce();
     await queue.idle();
+    await pending.verify();
     await wins.retryPending();
     await notifier.flush();
     server.close();
@@ -113,8 +194,12 @@ async function main(): Promise<void> {
   }
 
   poller.start();
+  pending.start();
   blockers.start();
   wins.start();
+  radar.start();
+  mintReminder.start();
+  pinRotator?.start();
   // The store is rewritten whole on every attempt, so keeping it compact is
   // what keeps that cost flat as the weeks go by.
   const compaction = setInterval(() => {
@@ -137,8 +222,11 @@ async function main(): Promise<void> {
 
   // These run once immediately; their timers only cover the cycles after that.
   void poller.runOnce()
+    .then(() => pending.verify())
     .then(() => blockers.refresh())
-    .then(() => { if (digest) sendDigest(); });
+    .then(() => { if (digest) sendDigest(); })
+    .then(() => radar.scan())
+    .then(() => mintReminder.check());
   // A win delivered while the container was restarting is only findable by
   // asking, and a restart is exactly what just happened.
   void wins.retryPending().then(() => wins.reconcile());
@@ -146,8 +234,12 @@ async function main(): Promise<void> {
   const shutdown = (signal: string) => {
     log.info(`Received ${signal}, shutting down`);
     poller?.stop();
+    pending.stop();
     blockers.stop();
     wins.stop();
+    radar.stop();
+    mintReminder.stop();
+    pinRotator?.stop();
     clearInterval(compaction);
     if (digest) clearInterval(digest);
     // Stop taking new work before draining, or an alert raised during the

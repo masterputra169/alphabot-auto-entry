@@ -7,6 +7,8 @@ import type {
 export interface ListOptions {
   pageSize?: number;
   pageNum?: number;
+  sort?: 'ending' | 'newest';
+  sortDir?: 1 | -1;
 }
 
 interface SingleRaffleData {
@@ -35,12 +37,51 @@ export async function listActiveRaffles(
   client: AlphabotClient,
   opts: ListOptions = {},
 ): Promise<RaffleForList[]> {
+  const sort = opts.sort ?? 'ending';
+  const sortDir = opts.sortDir ?? (sort === 'newest' ? -1 : 1);
   const data = await client.get<RafflesListData | undefined>('raffles', {
     status: 'active',
     filter: 'unregistered',
-    sort: 'ending',
-    sortDir: 1,
+    sort,
+    sortDir,
     pageSize: opts.pageSize ?? 50,
+    pageNum: opts.pageNum ?? 0,
+  });
+  return data?.raffles ?? [];
+}
+
+/**
+ * Fetches newest active raffles across the platform (not filtered to
+ * unregistered) so Alpha Radar can inspect trending/emerging projects.
+ */
+export async function listNewestActiveRaffles(
+  client: AlphabotClient,
+  opts: ListOptions = {},
+): Promise<RaffleForList[]> {
+  const data = await client.get<RafflesListData | undefined>('raffles', {
+    status: 'active',
+    sort: 'newest',
+    sortDir: -1,
+    pageSize: opts.pageSize ?? 50,
+    pageNum: opts.pageNum ?? 0,
+  });
+  return data?.raffles ?? [];
+}
+
+/**
+ * Searches raffles on Alphabot by keyword (X handle, project name, etc.).
+ * Costs one request from the 30/hour GET budget.
+ */
+export async function searchRaffles(
+  client: AlphabotClient,
+  search: string,
+  opts: ListOptions = {},
+): Promise<RaffleForList[]> {
+  const data = await client.get<RafflesListData | undefined>('raffles', {
+    search,
+    sort: 'newest',
+    sortDir: -1,
+    pageSize: opts.pageSize ?? 25,
     pageNum: opts.pageNum ?? 0,
   });
   return data?.raffles ?? [];
@@ -66,6 +107,29 @@ export async function listWonRaffles(
     pageNum: opts.pageNum ?? 0,
   });
   return data?.raffles ?? [];
+}
+
+/**
+ * Raffles whose entry is currently confirmed active on Alphabot (`filter=pending`
+ * covers active raffles the account is entered in). Used to verify async
+ * `"User's registration is pending"` responses before alerting Discord.
+ */
+export async function listPendingEntries(
+  client: AlphabotClient,
+  opts: ListOptions = {},
+): Promise<RaffleForList[]> {
+  const data = await client.get<RafflesListData | undefined>('raffles', {
+    filter: 'pending',
+    sort: 'newest',
+    sortDir: -1,
+    pageSize: opts.pageSize ?? 50,
+    pageNum: opts.pageNum ?? 0,
+  });
+  return data?.raffles ?? [];
+}
+
+export function isPendingRegistrationMessage(message: string | null | undefined): boolean {
+  return Boolean(message && /registration is pending/i.test(message));
 }
 
 export interface RegisterInput {

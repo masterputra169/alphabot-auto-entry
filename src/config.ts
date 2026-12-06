@@ -51,6 +51,19 @@ const fileSchema = z.object({
     twitterId: z.string().nullable(),
     telegramId: z.string().nullable(),
   }),
+  research: z.object({
+    enabled: z.boolean().default(true),
+    autoResearchWins: z.boolean().default(true),
+    radarEnabled: z.boolean().default(true),
+    radarIntervalHours: z.number().min(1).max(168).default(12),
+    radarMaxProjectsPerCycle: z.number().int().min(1).max(20).default(5),
+    radarMinEntries: z.number().int().min(0).default(25),
+    cacheHours: z.number().min(1).max(720).default(72),
+    watchedKols: z.array(z.string()).default([]),
+    preferredChains: z.array(z.string()).default([
+      'ETH', 'SOL', 'BASE', 'ABS', 'MONAD', 'MEGA', 'HYPE', 'BTC', 'BERA', 'RH',
+    ]),
+  }).default({}),
 });
 
 export type FileConfig = z.infer<typeof fileSchema>;
@@ -68,6 +81,17 @@ export interface EnvConfig {
   /** Sent as message content beside a win embed, e.g. `@everyone`, so it pings. */
   winMention: string | null;
   rafflePassword: string | null;
+  researchWebhookUrl: string | null;
+  mintWebhookUrl: string | null;
+  pinWebhookUrl: string | null;
+  researchPin: string | null;
+  researchPinRotateHours: number;
+  llmProvider: 'gemini' | 'openai' | null;
+  llmApiKey: string | null;
+  llmBaseUrl: string | null;
+  llmModel: string | null;
+  sorsaApiKey: string | null;
+  twitterApiIoKey: string | null;
 }
 
 export interface AppConfig extends FileConfig {
@@ -118,9 +142,60 @@ export function loadConfig(opts: LoadOptions = {}): AppConfig {
   const guildIds = [...new Set([...file.discord.guildIds, ...envGuildIds])];
 
   const baseUrl = optional(env.PUBLIC_BASE_URL);
+  const parsedRotateHours = Number(env.RESEARCH_PIN_ROTATE_HOURS);
+  const researchPinRotateHours = (Number.isFinite(parsedRotateHours)
+    && parsedRotateHours >= 1
+    && parsedRotateHours <= 168)
+    ? parsedRotateHours
+    : 24;
 
   // The wallet is per-deployment and config.json is committed, so env wins.
   const mintAddress = optional(env.MINT_ADDRESS) ?? file.submission.mintAddress;
+
+  const geminiApiKey = optional(env.GEMINI_API_KEY);
+  const vikeyApiKey = optional(env.VIKEY_API_KEY);
+  const openRouterApiKey = optional(env.OPENROUTER_API_KEY);
+  const explicitLlmKey = optional(env.LLM_API_KEY);
+  const explicitProvider = optional(env.LLM_PROVIDER)?.toLowerCase();
+
+  let llmProvider: 'gemini' | 'openai' | null = null;
+  if (explicitProvider === 'gemini' || explicitProvider === 'openai') {
+    llmProvider = explicitProvider;
+  } else if (explicitProvider === 'vikey') {
+    llmProvider = 'openai';
+  } else if (vikeyApiKey && !explicitLlmKey) {
+    llmProvider = 'openai';
+  } else if (geminiApiKey && !explicitLlmKey && !openRouterApiKey) {
+    llmProvider = 'gemini';
+  } else if (openRouterApiKey || explicitLlmKey) {
+    llmProvider = 'openai';
+  } else if (geminiApiKey) {
+    llmProvider = 'gemini';
+  }
+
+  let llmApiKey: string | null = null;
+  if (explicitProvider === 'gemini') {
+    llmApiKey = explicitLlmKey ?? geminiApiKey;
+  } else if (explicitProvider === 'vikey') {
+    llmApiKey = explicitLlmKey ?? vikeyApiKey;
+  } else {
+    llmApiKey = explicitLlmKey ?? vikeyApiKey ?? openRouterApiKey ?? geminiApiKey;
+  }
+  if (!llmApiKey) llmProvider = null;
+
+  const llmBaseUrl = optional(env.LLM_BASE_URL)
+    ?? (llmProvider === 'gemini'
+      ? 'https://generativelanguage.googleapis.com/v1beta'
+      : (explicitProvider === 'vikey' || (vikeyApiKey && !explicitLlmKey)
+        ? 'https://api.vikey.ai/v1'
+        : (openRouterApiKey && !explicitLlmKey
+          ? 'https://openrouter.ai/api/v1'
+          : 'https://api.openai.com/v1')));
+
+  const llmModel = optional(env.LLM_MODEL)
+    ?? (llmProvider === 'gemini'
+      ? 'gemini-2.5-flash'
+      : (llmBaseUrl.includes('vikey.ai') ? 'deepseek-chat' : 'deepseek/deepseek-chat'));
 
   return Object.freeze({
     ...file,
@@ -137,6 +212,17 @@ export function loadConfig(opts: LoadOptions = {}): AppConfig {
       winWebhookUrl: optional(env.DISCORD_WIN_WEBHOOK_URL),
       winMention: optional(env.DISCORD_WIN_MENTION),
       rafflePassword: optional(env.RAFFLE_PASSWORD),
+      researchWebhookUrl: optional(env.DISCORD_RESEARCH_WEBHOOK_URL),
+      mintWebhookUrl: optional(env.DISCORD_MINT_WEBHOOK_URL),
+      pinWebhookUrl: optional(env.DISCORD_PIN_WEBHOOK_URL),
+      researchPin: optional(env.RESEARCH_PIN),
+      researchPinRotateHours,
+      llmProvider,
+      llmApiKey,
+      llmBaseUrl: llmBaseUrl.replace(/\/+$/, ''),
+      llmModel,
+      sorsaApiKey: optional(env.SORSA_API_KEY),
+      twitterApiIoKey: optional(env.TWITTERAPI_IO_KEY),
     },
   });
 }

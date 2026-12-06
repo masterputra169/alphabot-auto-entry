@@ -20,6 +20,17 @@ export interface RaffleForList {
   projectId?: string;
   teamId?: string;
   dtc?: boolean;
+  entry?: RaffleEntry;
+  supply?: string;
+  wlPrice?: string;
+  pubPrice?: string;
+  mintDate?: number;
+  mintDateHasTime?: boolean;
+  taskCount?: number;
+  weblinkUrl?: string;
+  requirePremium?: boolean;
+  isRegistered?: boolean;
+  isWinner?: boolean;
 }
 
 export interface DiscordRoleRequirement {
@@ -114,6 +125,8 @@ export interface RaffleEntry {
   twitterName?: string;
   entries?: number;
   winner?: boolean;
+  status?: string;
+  overflow?: boolean;
 }
 
 export interface WebhookBody {

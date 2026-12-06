@@ -6,6 +6,18 @@ registers the entry within seconds.
 
 Requires an active Alphabot subscription — the API is subscription-gated.
 
+## Web Dashboard & Alpha Radar
+
+![Alphabot Research & Alpha Radar Dashboard](docs/research-dashboard.png)
+
+A built-in single-screen, zero-scroll Research & Alpha Radar console (`/research`) evaluates NFT projects automatically on win/radar triggers or on-demand via `@handle`, Alphabot URL/slug, or project name:
+
+- **Paginated 5-Row Overview & Preview Drawer:** Fixed 5-project pagination (`Semua`, `Watchlist`, `Mint`, `Top`, `Menang`, `Radar`, `Manual`), inline search/sort/Hide-SKIP toolbar, and a slide-over preview modal with background scroll-lock.
+- **Multi-Source Intelligence & Anti-Scam Checks:** Combines Alphabot demand metrics, FxTwitter (`followers`, engagement, account age), Ethos credibility score, `twitterapi.io` recent tweets & community/KOL mentions, Giveaway-Farm / Fake-Hype ratio detection, MetaMask eth-phishing-detect blocklist check, RDAP domain age lookup, Discord Community Pulse, and LLM analysis (`VIKEY_API_KEY`, Gemini, or OpenRouter/OpenAI).
+- **Watchlist, Mint Schedule & Reminders:** Bookmark projects into Watchlist, inspect upcoming mint dates in the Mint tab with one-click `.ics` calendar export, and receive automated **H-24h / H-1h** Discord reminders (`DISCORD_MINT_WEBHOOK_URL`).
+- **Pending-Registration Verifier:** Follows up on raffles initially flagged with pending registration and records confirmed entries once finalized.
+- **Security Hardening:** 24h auto-rotating 8-character console password delivered via Discord (`DISCORD_PIN_WEBHOOK_URL`), constant-time static PIN comparison, per-IP brute-force rate limiting (5 failures / 15m -> `429`), `HttpOnly; SameSite=Strict` cookies, SSRF manual-redirect guard on project website lookups, `0600` OAuth token persistence, security response headers (`X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `no-store`), auth-gated `/discord/connect`, and minimized external `/health`.
+
 ## How it works
 
 - **Webhooks are the primary trigger.** The `raffle:active` payload carries the full requirement
@@ -94,6 +106,17 @@ node dist/index.js --dry-run   # rehearse without registering anything
    | `DISCORD_GUILD_IDS` | optional, comma separated, merged with the OAuth list |
    | `MINT_ADDRESS` | optional, wallet submitted with each entry; overrides `submission.mintAddress` |
    | `RAFFLE_PASSWORD` | optional, answer for password-gated raffles |
+   | `DISCORD_RESEARCH_WEBHOOK_URL` | optional, Discord webhook for NFT research reports & Alpha Radar digests |
+   | `DISCORD_MINT_WEBHOOK_URL` | optional, Discord webhook for H-24h & H-1h Mint Reminders |
+   | `DISCORD_PIN_WEBHOOK_URL` | optional, Discord webhook receiving the 24h auto-rotated console password |
+   | `RESEARCH_PIN` | optional, static fallback PIN protecting `/research` when rotation webhook is unset |
+   | `RESEARCH_PIN_ROTATE_HOURS` | optional, password rotation interval in hours (default `24`) |
+   | `VIKEY_API_KEY` | optional, LLM API key for Vikey.ai OpenAI-compatible gateway |
+   | `GEMINI_API_KEY` | optional, Google Gemini API key for deep project analysis |
+   | `OPENROUTER_API_KEY` | optional, OpenRouter API key for LLM analysis |
+   | `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | optional, custom OpenAI-compatible LLM provider overrides |
+   | `TWITTERAPI_IO_KEY` | optional, `twitterapi.io` API key for tweets, giveaway ratio & KOL mentions |
+   | `SORSA_API_KEY` | optional, Sorsa API key for smart-follower scoring |
 
 5. **Discord app:** create one at <https://discord.com/developers/applications>, then add the
    redirect URI `https://<your-domain>/discord/callback`.

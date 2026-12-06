@@ -173,4 +173,42 @@ describe('WinAnnouncer', () => {
 
     await expect(announcer.reconcile()).resolves.toBe(0);
   });
+
+  it('announces a missed win when the raffle was still pending verification', async () => {
+    const { store, announcer, won } = await make(vi.fn(async () => true), [
+      { _id: '10', slug: 'pending-win', name: 'Pending Win', status: 'ended' },
+    ]);
+    await store.record({
+      slug: 'pending-win',
+      name: 'Pending Win',
+      at: Date.now(),
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: Date.now() + 60_000,
+      pendingRegistration: true,
+    });
+
+    expect(await announcer.reconcile()).toBe(1);
+    expect(won).toHaveBeenCalledOnce();
+    expect(store.wonCount).toBe(1);
+  });
+
+  it('triggers onWin callback for newly announced wins without blocking delivery', async () => {
+    const store = await EntryStore.open(mkdtempSync(join(tmpdir(), 'abwinhook-')));
+    const onWin = vi.fn(async () => {});
+    const announcer = new WinAnnouncer({
+      store,
+      notifier: { won: vi.fn(async () => true) } as never,
+      client: { get: vi.fn(async () => ({ raffles: [] })) } as never,
+      intervalSeconds: 600,
+      reconcileHours: 6,
+      pageSize: 50,
+      onWin,
+    });
+
+    await announcer.announce(raffle, { mintAddress: '0x1' });
+    expect(onWin).toHaveBeenCalledOnce();
+    expect(onWin).toHaveBeenCalledWith(raffle, { mintAddress: '0x1' });
+  });
 });

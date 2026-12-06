@@ -381,4 +381,63 @@ describe('EntryStore', () => {
 
     expect(await store.rememberProjects([{ slug: 'a', projectId: undefined }])).toBe(0);
   });
+
+  it('tracks, confirms, and clears pending registrations without double-confirming', async () => {
+    const dir = tempDir();
+    const store = await EntryStore.open(dir);
+    await store.record({
+      ...rec('pending-1'),
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: Date.now() + 60_000,
+      pendingRegistration: true,
+    });
+
+    expect(store.pendingRegistrationCount).toBe(1);
+    expect(store.pendingRegistrations().map((r) => r.slug)).toEqual(['pending-1']);
+    expect(store.isBlocked('pending-1', Date.now() + 120_000)).toBe(true);
+
+    expect(await store.confirmPending('pending-1', 5)).toBe(true);
+    expect(await store.confirmPending('pending-1', 5)).toBe(false);
+
+    const confirmed = store.get('pending-1');
+    expect(confirmed?.success).toBe(true);
+    expect(confirmed?.entries).toBe(5);
+    expect(confirmed?.pendingRegistration).toBe(false);
+    expect(confirmed?.retryAfter).toBeNull();
+    expect(store.pendingRegistrationCount).toBe(0);
+
+    await store.record({
+      ...rec('pending-2'),
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: Date.now() + 60_000,
+      pendingRegistration: true,
+    });
+    await store.clearPending('pending-2');
+    expect(store.get('pending-2')?.pendingRegistration).toBe(false);
+    expect(store.pendingRegistrationCount).toBe(0);
+  });
+
+  it('migrates recent pending-reason records on reopen', async () => {
+    const dir = tempDir();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'entered.json'), JSON.stringify({
+      legacyPending: {
+        slug: 'legacyPending',
+        name: 'Legacy Pending',
+        at: Date.now() - 60_000,
+        success: false,
+        entries: null,
+        reason: "Alphabot request failed: User's registration is pending",
+        retryAfter: Date.now() + 60_000,
+      },
+    }));
+
+    const store = await EntryStore.open(dir);
+    expect(store.pendingRegistrationCount).toBe(1);
+    expect(store.get('legacyPending')?.pendingRegistration).toBe(true);
+  });
 });

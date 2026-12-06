@@ -143,4 +143,56 @@ describe('loadConfig', () => {
     });
     expect(cfg.env.winMention).toBe('@everyone');
   });
+
+  it('auto-configures Vikey.ai when VIKEY_API_KEY is set', () => {
+    const cfg = loadConfig({
+      configPath: writeConfig(VALID),
+      env: { ALPHABOT_API_KEY: 'k', VIKEY_API_KEY: 'vk-123' },
+    });
+    expect(cfg.env.llmProvider).toBe('openai');
+    expect(cfg.env.llmApiKey).toBe('vk-123');
+    expect(cfg.env.llmBaseUrl).toBe('https://api.vikey.ai/v1');
+    expect(cfg.env.llmModel).toBe('deepseek-chat');
+  });
+
+  it('respects custom LLM_MODEL with VIKEY_API_KEY', () => {
+    const cfg = loadConfig({
+      configPath: writeConfig(VALID),
+      env: { ALPHABOT_API_KEY: 'k', VIKEY_API_KEY: 'vk-123', LLM_MODEL: 'gemini-2.5-flash' },
+    });
+    expect(cfg.env.llmProvider).toBe('openai');
+    expect(cfg.env.llmBaseUrl).toBe('https://api.vikey.ai/v1');
+    expect(cfg.env.llmModel).toBe('gemini-2.5-flash');
+  });
+
+  it('maps LLM_PROVIDER=vikey + LLM_API_KEY to OpenAI-compatible Vikey endpoint', () => {
+    const cfg = loadConfig({
+      configPath: writeConfig(VALID),
+      env: { ALPHABOT_API_KEY: 'k', LLM_PROVIDER: 'vikey', LLM_API_KEY: 'vk-explicit' },
+    });
+    expect(cfg.env.llmProvider).toBe('openai');
+    expect(cfg.env.llmApiKey).toBe('vk-explicit');
+    expect(cfg.env.llmBaseUrl).toBe('https://api.vikey.ai/v1');
+    expect(cfg.env.llmModel).toBe('deepseek-chat');
+  });
+
+  it('keeps GEMINI_API_KEY and OPENROUTER_API_KEY precedence intact', () => {
+    const gemCfg = loadConfig({
+      configPath: writeConfig(VALID),
+      env: { ALPHABOT_API_KEY: 'k', GEMINI_API_KEY: 'gem-1' },
+    });
+    expect(gemCfg.env.llmProvider).toBe('gemini');
+    expect(gemCfg.env.llmApiKey).toBe('gem-1');
+    expect(gemCfg.env.llmBaseUrl).toBe('https://generativelanguage.googleapis.com/v1beta');
+    expect(gemCfg.env.llmModel).toBe('gemini-2.5-flash');
+
+    const orCfg = loadConfig({
+      configPath: writeConfig(VALID),
+      env: { ALPHABOT_API_KEY: 'k', OPENROUTER_API_KEY: 'or-1' },
+    });
+    expect(orCfg.env.llmProvider).toBe('openai');
+    expect(orCfg.env.llmApiKey).toBe('or-1');
+    expect(orCfg.env.llmBaseUrl).toBe('https://openrouter.ai/api/v1');
+    expect(orCfg.env.llmModel).toBe('deepseek/deepseek-chat');
+  });
 });

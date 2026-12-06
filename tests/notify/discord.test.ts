@@ -257,4 +257,110 @@ describe('DiscordNotifier', () => {
     await expect(notifier.blockers([], 0)).resolves.toBe(true);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+
+  it('sends researchReport to dedicated researchWebhookUrl when configured', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const notifier = new DiscordNotifier({
+      webhookUrl: 'https://discord.com/api/webhooks/main',
+      winWebhookUrl: 'https://discord.com/api/webhooks/wins',
+      researchWebhookUrl: 'https://discord.com/api/webhooks/research',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      delivery: { minIntervalMs: 0, sleep: async () => {} },
+    });
+
+    await notifier.researchReport({
+      id: 'p1',
+      trigger: 'win',
+      researchedAt: Date.now(),
+      project: {
+        projectKey: 'p1',
+        name: 'Moonterium',
+        slug: 'moonterium',
+        twitterHandle: 'moonterium',
+        blockchain: 'ETH',
+        supply: '2000',
+        wlPrice: '0',
+        isFreeMint: true,
+        raffleCount: 1,
+        totalWinnerSlots: 10,
+        totalEntries: 500,
+        avgCompetitionRatio: 50,
+        requirePremium: false,
+        sampleRaffleNames: ['Moonterium'],
+      },
+      social: null,
+      overallScore: 82,
+      confidence: 'HIGH',
+      confidenceReasons: ['Metadata mint/chain Alphabot tersedia'],
+      verdict: 'MUST_MINT',
+      summary: 'Project solid dengan free mint.',
+      redFlags: [],
+      greenFlags: ['Free Mint (WL Price 0)'],
+      factors: {
+        mutualsAndFounder: { score: 80, summary: 'Sorsa 800' },
+        narrativeAndMeta: { score: 80, summary: 'Meta relevan' },
+        wlScarcity: { score: 85, summary: 'Ketat 50x' },
+        techAndUniqueness: { score: 75, summary: 'Unik' },
+        chainFit: { score: 84, summary: 'ETH' },
+        mintPricing: { score: 88, summary: 'Free Mint' },
+      },
+      usedLlm: true,
+      dataSources: ['alphabot', 'sorsa', 'llm'],
+    });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://discord.com/api/webhooks/research');
+    const embed = bodyOf(fetchImpl).embeds[0];
+    expect(embed.title).toContain('[WIN RESEARCH]');
+    expect(embed.title).toContain('Moonterium');
+    expect(embed.fields.some((f: { name: string }) => f.name === 'Score & Verdict')).toBe(true);
+    expect(embed.fields.some((f: { name: string }) => f.name === 'Confidence')).toBe(true);
+  });
+
+  it('sends consolidated alphaRadar digest embed', async () => {
+    const { notifier, fetchImpl } = make();
+    await notifier.alphaRadar([
+      {
+        id: 'p1',
+        trigger: 'radar',
+        researchedAt: Date.now(),
+        project: {
+          projectKey: 'p1',
+          name: 'AlphaOne',
+          slug: 'alpha-one',
+          twitterHandle: 'alphaone',
+          blockchain: 'SOL',
+          isFreeMint: true,
+          raffleCount: 1,
+          totalWinnerSlots: 5,
+          totalEntries: 300,
+          avgCompetitionRatio: 60,
+          requirePremium: false,
+          sampleRaffleNames: ['AlphaOne'],
+        },
+        social: null,
+        overallScore: 78,
+        confidence: 'MEDIUM',
+        confidenceReasons: [],
+        verdict: 'CHASE_WL',
+        summary: 'Layak dikejar WL.',
+        redFlags: [],
+        greenFlags: [],
+        factors: {
+          mutualsAndFounder: { score: 70, summary: 'ok' },
+          narrativeAndMeta: { score: 75, summary: 'ok' },
+          wlScarcity: { score: 85, summary: 'ok' },
+          techAndUniqueness: { score: 70, summary: 'ok' },
+          chainFit: { score: 84, summary: 'ok' },
+          mintPricing: { score: 88, summary: 'ok' },
+        },
+        usedLlm: false,
+        dataSources: ['alphabot'],
+      },
+    ]);
+
+    const embed = bodyOf(fetchImpl).embeds[0];
+    expect(embed.title).toContain('Alpha Radar');
+    expect(embed.fields[0].name).toContain('AlphaOne');
+    expect(embed.fields[0].name).toContain('78/100');
+  });
 });

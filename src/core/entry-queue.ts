@@ -1,5 +1,7 @@
 import { ApiError, AuthError, type AlphabotClient } from '../api/client.js';
-import { register, type RegisterInput } from '../api/raffles.js';
+import {
+  isPendingRegistrationMessage, register, type RegisterInput,
+} from '../api/raffles.js';
 import type { RaffleWithRequirements } from '../api/types.js';
 import type { AppConfig } from '../config.js';
 import { log } from '../logger.js';
@@ -167,6 +169,8 @@ export class EntryQueue {
       const outcome = await register(client, input);
 
       const attempts = outcome.success ? 1 : this.declineCount(raffle.slug, outcome.reason);
+      const pendingRegistration = !outcome.success
+        && isPendingRegistrationMessage(outcome.reason ?? outcome.resultMd);
       await store.record({
         slug: raffle.slug,
         name: raffle.name,
@@ -178,11 +182,14 @@ export class EntryQueue {
         attempts,
         projectId: raffle.projectId,
         retryAfter: outcome.success ? null : this.retryAt(outcome.reason, attempts),
+        ...(pendingRegistration ? { pendingRegistration: true } : {}),
       });
 
       if (outcome.success) {
         log.info(`Entered ${raffle.slug}`, { entries: outcome.entries, source });
         announce(raffle.slug, notifier.entered(raffle, outcome));
+      } else if (pendingRegistration) {
+        log.info(`Registration pending verification for ${raffle.slug}`, { name: raffle.name });
       } else {
         await notifier.rejected(
           raffle,
@@ -207,6 +214,7 @@ export class EntryQueue {
       const declined = error instanceof ApiError && error.declined;
 
       const attempts = this.declineCount(raffle.slug, message);
+      const pendingRegistration = declined && isPendingRegistrationMessage(message);
       await store.record({
         slug: raffle.slug,
         name: raffle.name,
@@ -217,9 +225,12 @@ export class EntryQueue {
         attempts,
         projectId: raffle.projectId,
         retryAfter: declined ? this.retryAt(message, attempts) : null,
+        ...(pendingRegistration ? { pendingRegistration: true } : {}),
       });
 
-      if (declined) {
+      if (pendingRegistration) {
+        log.info(`Registration pending verification for ${raffle.slug}`, { name: raffle.name });
+      } else if (declined) {
         await notifier.rejected(raffle, message);
       } else {
         log.error(`Entry failed for ${raffle.slug}`, { message });

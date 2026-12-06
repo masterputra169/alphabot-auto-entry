@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { log } from '../logger.js';
 import { DISCORD_API, refreshTokens, type OAuthConfig, type TokenSet } from './oauth.js';
@@ -138,7 +138,8 @@ export class GuildDirectory {
     try {
       await mkdir(dirname(this.filePath), { recursive: true });
       const tmpPath = `${this.filePath}.tmp`;
-      await writeFile(tmpPath, JSON.stringify(this.state, null, 2), 'utf8');
+      await writeFile(tmpPath, JSON.stringify(this.state, null, 2), { encoding: 'utf8', mode: 0o600 });
+      await chmod(tmpPath, 0o600).catch(() => {});
       await rename(tmpPath, this.filePath);
     } catch (error) {
       log.warn('Could not persist discord.json', { message: (error as Error).message });

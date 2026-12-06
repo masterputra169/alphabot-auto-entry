@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isPendingRegistrationMessage } from '../api/raffles.js';
 import { log } from '../logger.js';
 
 export interface EntryRecord {
@@ -30,6 +31,11 @@ export interface EntryRecord {
   /** Set once Alphabot reports this raffle as won. Never taken back. */
   won?: boolean;
   /**
+   * True while waiting to confirm an async `"User's registration is pending"`
+   * submission against Alphabot's active-entry list before alerting Discord.
+   */
+  pendingRegistration?: boolean;
+  /**
    * Whether the win alert actually reached Discord.
    *
    * Winning and announcing are two different facts, and conflating them is
@@ -40,6 +46,7 @@ export interface EntryRecord {
 }
 
 const FILE_NAME = 'entered.json';
+const MIGRATE_PENDING_WINDOW_MS = 24 * 3_600_000;
 
 /** Remembers every raffle already attempted, so none is entered twice. */
 export class EntryStore {
@@ -65,6 +72,19 @@ export class EntryStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         log.warn('entered.json was unreadable and will be rebuilt');
+      }
+    }
+
+    const now = Date.now();
+    for (const [slug, record] of records) {
+      if (
+        record.pendingRegistration === undefined
+        && !record.success
+        && !record.won
+        && isPendingRegistrationMessage(record.reason)
+        && (now - record.at) < MIGRATE_PENDING_WINDOW_MS
+      ) {
+        records.set(slug, { ...record, pendingRegistration: true });
       }
     }
 
@@ -103,6 +123,54 @@ export class EntryStore {
       if (record.won) count += 1;
     }
     return count;
+  }
+
+  /** Raffles awaiting verification after `"User's registration is pending"`. */
+  get pendingRegistrationCount(): number {
+    let count = 0;
+    for (const record of this.records.values()) {
+      if (record.pendingRegistration && !record.success && !record.won) count += 1;
+    }
+    return count;
+  }
+
+  /** Records currently waiting for Alphabot pending-queue confirmation. */
+  pendingRegistrations(): EntryRecord[] {
+    const pending: EntryRecord[] = [];
+    for (const record of this.records.values()) {
+      if (record.pendingRegistration && !record.success && !record.won) pending.push(record);
+    }
+    return pending;
+  }
+
+  /**
+   * Promotes a pending registration to a confirmed entry once Alphabot lists
+   * it among active entries. Returns true only on the transition so a Discord
+   * alert is never sent twice.
+   */
+  async confirmPending(slug: string, entries: number | null): Promise<boolean> {
+    const existing = this.records.get(slug);
+    if (!existing || existing.success) return false;
+
+    this.records.set(slug, {
+      ...existing,
+      success: true,
+      entries,
+      reason: null,
+      retryAfter: null,
+      pendingRegistration: false,
+    });
+    await this.save();
+    return true;
+  }
+
+  /** Marks a pending registration as unconfirmed after its verification window expires. */
+  async clearPending(slug: string): Promise<void> {
+    const existing = this.records.get(slug);
+    if (!existing || !existing.pendingRegistration) return;
+
+    this.records.set(slug, { ...existing, pendingRegistration: false });
+    await this.save();
   }
 
   /**
@@ -281,6 +349,9 @@ export class EntryStore {
 
     // A won raffle is over. Nothing about it is worth attempting again.
     if (record.won) return true;
+
+    // Keep pending registrations blocked and safe from pruning until verified or expired.
+    if (record.pendingRegistration && !record.success) return true;
 
     if (record.retryAfter === undefined) {
       // Written before retry tracking existed. A success stays permanent; a

@@ -6,8 +6,10 @@ import { log } from '../logger.js';
 import type { EntryQueue } from './entry-queue.js';
 import type { EntryStore } from './store.js';
 
-/** GETs held back so the next cycle can always afford its list call. */
-const BUDGET_RESERVE = 4;
+/** GETs held back so the next cycle and manual research always keep headroom. */
+const BUDGET_RESERVE = 5;
+const MAX_EXTRA_PAGES = 2;
+const SEEN_TTL_MS = 2 * 3_600_000;
 
 export interface PollerDeps {
   config: AppConfig;
@@ -20,8 +22,11 @@ export interface PollerDeps {
 export class Poller {
   private timer: NodeJS.Timeout | null = null;
   private halted = false;
+  private cycleCount = 0;
   /** Slugs a GET has already been spent on, so budget is never spent twice. */
   private readonly attempted = new Set<string>();
+  /** Recently seen active slugs so permanently-skipped pages trigger pagination. */
+  private readonly seenAt = new Map<string, number>();
   /**
    * Requirements fetched earlier, re-submitted on later cycles so the queue
    * always sees the enriched raffle rather than the bare list entry.
@@ -46,9 +51,63 @@ export class Poller {
   private async scan(): Promise<number> {
     const { client, config, queue } = this.deps;
 
-    const raffles: RaffleForList[] = await listActiveRaffles(client, {
+    const sort: 'ending' | 'newest' = this.cycleCount % 2 === 0 ? 'ending' : 'newest';
+    const sortDir: 1 | -1 = sort === 'newest' ? -1 : 1;
+    this.cycleCount += 1;
+
+    const now = Date.now();
+    for (const [slug, ts] of this.seenAt) {
+      if (now - ts >= SEEN_TTL_MS) this.seenAt.delete(slug);
+    }
+
+    const bySlug = new Map<string, RaffleForList>();
+    let pagesScanned = 1;
+    let totalUnseen = 0;
+
+    const ingestPage = (page: RaffleForList[]): number => {
+      let pageUnseen = 0;
+      for (const r of page) {
+        if (!bySlug.has(r.slug)) bySlug.set(r.slug, r);
+        const isNew = !this.deps.store.isBlocked(r.slug) && !this.seenAt.has(r.slug);
+        if (isNew) {
+          pageUnseen += 1;
+          totalUnseen += 1;
+        }
+        this.seenAt.set(r.slug, now);
+      }
+      return pageUnseen;
+    };
+
+    let page: RaffleForList[] = await listActiveRaffles(client, {
       pageSize: config.poll.pageSize,
+      pageNum: 0,
+      sort,
+      sortDir,
     });
+    let pageUnseen = ingestPage(page);
+
+    while (
+      page.length >= config.poll.pageSize
+      && pageUnseen === 0
+      && pagesScanned <= MAX_EXTRA_PAGES
+      && client.budgetRemaining > BUDGET_RESERVE
+    ) {
+      try {
+        page = await listActiveRaffles(client, {
+          pageSize: config.poll.pageSize,
+          pageNum: pagesScanned,
+          sort,
+          sortDir,
+        });
+      } catch (error) {
+        if (error instanceof BudgetExhaustedError) break;
+        throw error;
+      }
+      pagesScanned += 1;
+      pageUnseen = ingestPage(page);
+    }
+
+    const raffles: RaffleForList[] = [...bySlug.values()];
 
     // This list already carries each raffle's project, and a blocked raffle
     // still shows up here because nothing was ever registered for it. Writing
@@ -86,6 +145,9 @@ export class Poller {
     this.pruneCache(raffles);
 
     log.info(`Poller found ${raffles.length} unregistered active raffles`, {
+      sort,
+      pagesScanned,
+      unseen: totalUnseen,
       projectsLearned: learned,
       resolved: resolvedThisCycle,
       deferred: unresolved,

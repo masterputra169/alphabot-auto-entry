@@ -334,3 +334,80 @@ describe('Poller discord requirement resolution', () => {
     ]);
   });
 });
+
+describe('Poller dual-sort rotation & pagination', () => {
+  it('alternates ending soonest and newest sort across cycles', async () => {
+    const { poller, get } = harness({ list: [listed('a')] });
+
+    await poller.runOnce();
+    await poller.runOnce();
+
+    expect(get).toHaveBeenNthCalledWith(1, 'raffles', expect.objectContaining({
+      sort: 'ending', sortDir: 1, pageNum: 0,
+    }));
+    expect(get).toHaveBeenNthCalledWith(2, 'raffles', expect.objectContaining({
+      sort: 'newest', sortDir: -1, pageNum: 0,
+    }));
+  });
+
+  it('auto-paginates to page 1 when page 0 is full of already-blocked raffles', async () => {
+    const page0 = Array.from({ length: 50 }, (_, i) => listed(`old-${i}`));
+    const page1 = [listed('fresh-page-1')];
+    const get = vi.fn(async (_path: string, query?: Record<string, unknown>) => ({
+      raffles: query?.pageNum === 0 ? page0 : page1,
+    }));
+    const { poller, submit } = harness({
+      getImpl: get,
+      entered: page0.map((r) => r.slug),
+    });
+
+    const count = await poller.runOnce();
+
+    expect(count).toBe(51);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenNthCalledWith(2, 'raffles', expect.objectContaining({ pageNum: 1 }));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ slug: 'fresh-page-1' }), 'poller');
+  });
+
+  it('paginates past previously-seen filtered raffles on later cycles while deduping', async () => {
+    const page0 = Array.from({ length: 50 }, (_, i) => listed(`nft-gated-${i}`));
+    const page1 = [listed('new-valid')];
+    const get = vi.fn(async (_path: string, query?: Record<string, unknown>) => ({
+      raffles: query?.pageNum === 0 ? page0 : page1,
+    }));
+    const { poller, submit } = harness({ getImpl: get });
+
+    // Cycle 1: page 0 is full of unseen slugs, so it stops at page 0 and marks them seen.
+    await expect(poller.runOnce()).resolves.toBe(50);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    // Cycle 2 (newest): all 50 on page 0 were recently seen, so it advances to page 1.
+    await expect(poller.runOnce()).resolves.toBe(51);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ slug: 'new-valid' }), 'poller');
+  });
+
+  it('stops paginating at the 5-GET budget reserve and never exceeds 3 pages', async () => {
+    const fullPage = (prefix: string) => Array.from({ length: 50 }, (_, i) => listed(`${prefix}-${i}`));
+    const entered = [
+      ...fullPage('p0').map((r) => r.slug),
+      ...fullPage('p1').map((r) => r.slug),
+      ...fullPage('p2').map((r) => r.slug),
+    ];
+
+    // Reserve guard: budgetRemaining = 5 prevents fetching page 1 even when page 0 is saturated.
+    const lowGet = vi.fn(async () => ({ raffles: fullPage('p0') }));
+    const low = harness({ getImpl: lowGet, entered, budget: 5 });
+    await expect(low.poller.runOnce()).resolves.toBe(50);
+    expect(lowGet).toHaveBeenCalledTimes(1);
+
+    // Max pages guard: 1 initial + 2 extra = 3 pages max (pageNum 0, 1, 2).
+    const maxGet = vi.fn(async (_p: string, q?: Record<string, unknown>) => ({
+      raffles: fullPage(`p${String(q?.pageNum ?? 0)}`),
+    }));
+    const max = harness({ getImpl: maxGet, entered, budget: 25 });
+    await expect(max.poller.runOnce()).resolves.toBe(150);
+    expect(maxGet).toHaveBeenCalledTimes(3);
+    expect(maxGet).toHaveBeenLastCalledWith('raffles', expect.objectContaining({ pageNum: 2 }));
+  });
+});

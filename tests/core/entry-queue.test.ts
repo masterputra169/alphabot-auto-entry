@@ -494,4 +494,23 @@ describe('EntryQueue', () => {
 
     expect((records.get('r1') as { projectId: string }).projectId).toBe('proj-1');
   });
+
+  it('marks "User\'s registration is pending" for verification without calling notifier.rejected', async () => {
+    const post = vi.fn().mockRejectedValue(
+      new ApiError("Alphabot request failed: User's registration is pending", 200, true),
+    );
+    const { queue, notifier, records } = harness({ client: { post, get: vi.fn() } });
+
+    queue.submit(raffle(), 'webhook');
+    await queue.idle();
+
+    expect(notifier.rejected).not.toHaveBeenCalled();
+    expect(notifier.failed).not.toHaveBeenCalled();
+    expect(notifier.entered).not.toHaveBeenCalled();
+    expect(records.get('r1')).toMatchObject({
+      success: false,
+      pendingRegistration: true,
+      reason: "Alphabot request failed: User's registration is pending",
+    });
+  });
 });

@@ -14,6 +14,8 @@ export interface WinAnnouncerDeps {
   /** How often to ask Alphabot which raffles were won. 0 disables it. */
   reconcileHours: number;
   pageSize: number;
+  /** Optional async hook triggered whenever a new win is recorded (e.g. auto-research). */
+  onWin?: (raffle: RaffleForList, entry: RaffleEntry | undefined) => Promise<void> | void;
 }
 
 /**
@@ -51,6 +53,7 @@ export class WinAnnouncer {
     }
 
     log.info(`Won raffle ${raffle.slug}`, { name: raffle.name });
+    this.triggerOnWin(raffle, entry);
     await this.deliver(raffle, entry);
   }
 
@@ -93,7 +96,7 @@ export class WinAnnouncer {
 
       // A win on a raffle this bot never entered belongs to the owner, not to
       // the bot, and on a first run there could be years of them.
-      if (!record?.success) {
+      if (!record?.success && !record?.pendingRegistration) {
         log.info(`Recording a win this bot did not enter: ${raffle.slug}`, { name: raffle.name });
         await this.deps.store.seedWon(raffle.slug, raffle.name);
         continue;
@@ -101,10 +104,18 @@ export class WinAnnouncer {
 
       log.warn(`Alphabot reports a win nobody announced: ${raffle.slug}`, { name: raffle.name });
       if (!await this.deps.store.markWon(raffle.slug, raffle.name)) continue;
+      this.triggerOnWin(raffle, undefined);
       if (await this.deliver(raffle, undefined)) announced += 1;
     }
 
     return announced;
+  }
+
+  private triggerOnWin(raffle: RaffleForList, entry: RaffleEntry | undefined): void {
+    if (!this.deps.onWin) return;
+    void Promise.resolve(this.deps.onWin(raffle, entry)).catch((error: Error) => {
+      log.warn(`Win hook failed for ${raffle.slug}`, { message: error.message });
+    });
   }
 
   private async deliver(
