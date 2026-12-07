@@ -10,7 +10,9 @@ Requires an active Alphabot subscription — the API is subscription-gated.
 
 ![Alphabot Research & Alpha Radar Dashboard](docs/research-dashboard.png)
 
-A built-in single-screen, zero-scroll Research & Alpha Radar console (`/research`) evaluates NFT projects automatically on win/radar triggers or on-demand via `@handle`, Alphabot URL/slug, or project name:
+A built-in single-screen, zero-scroll Research & Alpha Radar console offers both a **Public Read-Only Feed** (`/` & `/public`) for sharing Alpha Radar & Floor/Mint tracking safely with guests, and a PIN-protected **Admin Console** (`/research`):
+
+- **Public Read-Only Mode (`/` & `/public`):** Visitors can browse radar & researched projects, filter by `Semua`/`Top`/`Mint`/`Radar`/`Manual`, inspect preview drawers, export `.ics` mint calendars, and run rate-limited `Cek Floor` lookups — without seeing private wins, `botStats`, Watchlist, manual research, or Discord triggers.
 
 - **Paginated 5-Row Overview & Preview Drawer:** Fixed 5-project pagination (`Semua`, `Watchlist`, `Mint`, `Top`, `Menang`, `Radar`, `Manual`), inline search/sort/Hide-SKIP toolbar, and a slide-over preview modal with background scroll-lock.
 - **Multi-Source Intelligence & Anti-Scam Checks:** Combines Alphabot demand metrics, FxTwitter (`followers`, engagement, account age), Ethos credibility score, `twitterapi.io` recent tweets & community/KOL mentions, Giveaway-Farm / Fake-Hype ratio detection, MetaMask eth-phishing-detect blocklist check, RDAP domain age lookup, Discord Community Pulse, and LLM analysis (`VIKEY_API_KEY`, Gemini, or OpenRouter/OpenAI).

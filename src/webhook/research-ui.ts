@@ -1,6 +1,7 @@
 export interface ResearchUiOptions {
   authenticated: boolean;
   pinRequired: boolean;
+  mode?: 'admin' | 'public';
 }
 
 const FONT_LINK = '<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -192,6 +193,11 @@ function renderLoginHtml(): string {
       >
         Buka Console
       </button>
+
+      <a
+        href="/public"
+        class="block text-center text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] pt-1"
+      >Lihat Alpha Radar Publik (Read-Only)</a>
     </form>
   </main>
 
@@ -246,8 +252,9 @@ function renderLoginHtml(): string {
  * Renders the `/research` web console following Minimalism & Swiss Style rules:
  * scannable paginated list view with progressive disclosure in a slide-over preview dialog.
  */
-export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOptions): string {
-  if (pinRequired && !authenticated) {
+export function renderResearchHtml({ authenticated, pinRequired, mode = 'admin' }: ResearchUiOptions): string {
+  const isPublic = mode === 'public';
+  if (!isPublic && pinRequired && !authenticated) {
     return renderLoginHtml();
   }
 
@@ -256,7 +263,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Alphabot Research &amp; Alpha Radar</title>
+  <title>${isPublic ? 'Alphabot Alpha Radar — Public' : 'Alphabot Research &amp; Alpha Radar'}</title>
   ${FONT_LINK}
   <script src="https://cdn.tailwindcss.com"></script>
   <style>${SHARED_STYLES}</style>
@@ -275,14 +282,16 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         </div>
         <div class="flex flex-wrap items-center gap-2 min-w-0">
           <h1 class="text-sm font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-            Alphabot Research
+            ${isPublic ? 'Alphabot Alpha Radar' : 'Alphabot Research'}
           </h1>
-          <span id="botStatsPill" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md surface-elevated text-[11px] mono text-[var(--text-secondary)] whitespace-nowrap"></span>
+          ${isPublic
+            ? '<span id="publicModeBadge" class="inline-flex items-center px-2 py-0.5 rounded-md surface-elevated text-[11px] mono text-[var(--text-secondary)] whitespace-nowrap">Public · Read-Only</span>'
+            : '<span id="botStatsPill" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md surface-elevated text-[11px] mono text-[var(--text-secondary)] whitespace-nowrap"></span>'}
           <span id="capProviders" class="sr-only">Memuat provider...</span>
         </div>
       </div>
 
-      <form id="researchForm" class="flex-1 min-w-0 flex items-center gap-1.5" aria-label="Pencarian dan Riset Baru">
+      ${isPublic ? '' : `<form id="researchForm" class="flex-1 min-w-0 flex items-center gap-1.5" aria-label="Pencarian dan Riset Baru">
         <label for="queryInput" class="sr-only">Alphabot slug, URL, @handle X, atau nama project</label>
         <input
           type="text"
@@ -306,10 +315,12 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
           </svg>
           <span id="researchBtnLabel">Riset</span>
         </button>
-      </form>
+      </form>`}
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button
+        ${isPublic
+          ? `<a href="/research" id="btnAdminLogin" class="inline-flex items-center justify-center h-9 px-3 rounded-lg surface-elevated hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap">${authenticated ? 'Admin Console' : 'Admin'}</a>`
+          : `<button
           type="button"
           id="btnRadar"
           class="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold whitespace-nowrap cursor-pointer"
@@ -329,7 +340,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
           type="button"
           id="btnLogout"
           class="inline-flex items-center justify-center h-9 px-3 rounded-lg surface-elevated hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap cursor-pointer"
-        >Keluar</button>` : ''}
+        >Keluar</button>` : ''}`}
       </div>
     </header>
 
@@ -344,10 +355,10 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-1 overflow-x-auto md:overflow-visible flex-nowrap" id="filterTabs" role="tablist" aria-label="Filter sumber riset">
           <button type="button" data-filter="all" role="tab" aria-selected="true" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer">Semua</button>
-          <button type="button" data-filter="watchlist" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Watchlist</button>
+          ${isPublic ? '' : '<button type="button" data-filter="watchlist" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Watchlist</button>'}
           <button type="button" data-filter="mint" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Mint</button>
           <button type="button" data-filter="chase" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Top</button>
-          <button type="button" data-filter="win" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Menang</button>
+          ${isPublic ? '' : '<button type="button" data-filter="win" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Menang</button>'}
           <button type="button" data-filter="radar" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Radar</button>
           <button type="button" data-filter="manual" role="tab" aria-selected="false" class="tab-btn whitespace-nowrap h-8 px-2.5 rounded-lg text-xs font-medium surface text-[var(--text-muted)] cursor-pointer">Manual</button>
         </div>
@@ -446,7 +457,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
             </div>
 
             <div class="flex items-center gap-1.5">
-              <button
+              ${isPublic ? '' : `<button
                 type="button"
                 id="btnPreviewBookmark"
                 aria-pressed="false"
@@ -468,7 +479,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
                   <path d="M21 3v6h-6"></path>
                 </svg>
                 <span class="hidden sm:inline">Refresh</span>
-              </button>
+              </button>`}
               <button
                 type="button"
                 id="btnPreviewMarket"
@@ -477,7 +488,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
               >
                 <span class="hidden sm:inline">Cek Floor</span>
               </button>
-              <button
+              ${isPublic ? '' : `<button
                 type="button"
                 id="btnPreviewDiscord"
                 class="btn-touch inline-flex items-center gap-1.5 px-3 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)]"
@@ -501,7 +512,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
                   <path d="M10 11v6"></path>
                   <path d="M14 11v6"></path>
                 </svg>
-              </button>
+              </button>`}
               <button
                 type="button"
                 id="btnClosePreview"
@@ -541,6 +552,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
 
   <script>
     (function () {
+      var isPublicMode = ${isPublic ? 'true' : 'false'};
       var allReports = [];
       var filteredReports = [];
       var currentFilter = 'all';
@@ -662,7 +674,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         var q = searchText.trim().toLowerCase();
         filteredReports = allReports.filter(function (r) {
           if (currentFilter === 'watchlist' && !r.bookmarked) return false;
-          if (currentFilter === 'mint' && !((r.trigger === 'win' || Boolean(r.bookmarked)) && r.project && typeof r.project.mintDate === 'number')) return false;
+          if (currentFilter === 'mint' && !(isPublicMode ? (r.project && typeof r.project.mintDate === 'number') : ((r.trigger === 'win' || Boolean(r.bookmarked)) && r.project && typeof r.project.mintDate === 'number'))) return false;
           if (currentFilter === 'chase' && r.verdict !== 'MUST_MINT' && r.verdict !== 'CHASE_WL') return false;
           if (currentFilter === 'win' && r.trigger !== 'win') return false;
           if (currentFilter === 'radar' && r.trigger !== 'radar') return false;
@@ -937,12 +949,14 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
 
         var bmBtn = document.getElementById('btnPreviewBookmark');
         var bmIcon = document.getElementById('bookmarkIcon');
-        var isBm = Boolean(r.bookmarked);
-        bmBtn.setAttribute('aria-pressed', isBm ? 'true' : 'false');
-        bmBtn.className = isBm
-          ? 'btn-touch inline-flex items-center justify-center px-2.5 rounded-xl bg-[var(--status-warn-bg)] border border-[var(--status-warn-border)] text-[var(--accent)]'
-          : 'btn-touch inline-flex items-center justify-center px-2.5 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]';
-        bmIcon.setAttribute('fill', isBm ? 'currentColor' : 'none');
+        if (bmBtn && bmIcon) {
+          var isBm = Boolean(r.bookmarked);
+          bmBtn.setAttribute('aria-pressed', isBm ? 'true' : 'false');
+          bmBtn.className = isBm
+            ? 'btn-touch inline-flex items-center justify-center px-2.5 rounded-xl bg-[var(--status-warn-bg)] border border-[var(--status-warn-border)] text-[var(--accent)]'
+            : 'btn-touch inline-flex items-center justify-center px-2.5 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]';
+          bmIcon.setAttribute('fill', isBm ? 'currentColor' : 'none');
+        }
 
         var mkt = r.market || null;
         var floorDisplay = (mkt && mkt.floorNative != null)
@@ -1227,8 +1241,8 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
       }
 
       async function loadReports(openIdAfterLoad) {
-        var res = await fetch('/api/research');
-        if (res.status === 401) {
+        var res = await fetch(isPublicMode ? '/api/public/research' : '/api/research');
+        if (res.status === 401 && !isPublicMode) {
           window.location.reload();
           return;
         }
@@ -1310,7 +1324,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         box.classList.remove('hidden');
         box.textContent = 'Mengecek floor price di CoinGecko / Magic Eden...';
         try {
-          var res = await fetch('/api/research/market', {
+          var res = await fetch(isPublicMode ? '/api/public/market' : '/api/research/market', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: current.id })
@@ -1468,7 +1482,8 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         renderList();
       });
 
-      document.getElementById('researchForm').addEventListener('submit', async function (e) {
+      var researchFormEl = document.getElementById('researchForm');
+      if (researchFormEl) researchFormEl.addEventListener('submit', async function (e) {
         e.preventDefault();
         var input = document.getElementById('queryInput');
         var query = input.value.trim();
@@ -1503,7 +1518,8 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         }
       });
 
-      document.getElementById('btnRadar').addEventListener('click', async function () {
+      var radarBtnEl = document.getElementById('btnRadar');
+      if (radarBtnEl) radarBtnEl.addEventListener('click', async function () {
         var btn = document.getElementById('btnRadar');
         var icon = document.getElementById('radarIcon');
         var lbl = document.getElementById('radarLabel');
@@ -1544,11 +1560,16 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
       previewBackdrop.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
       document.getElementById('btnPrevTopic').addEventListener('click', function () { stepPreview(-1); });
       document.getElementById('btnNextTopic').addEventListener('click', function () { stepPreview(1); });
-      document.getElementById('btnPreviewBookmark').addEventListener('click', toggleBookmarkForPreview);
-      document.getElementById('btnPreviewDelete').addEventListener('click', deletePreviewReport);
-      document.getElementById('btnPreviewRefresh').addEventListener('click', function () { runActionForPreview(true, false); });
-      document.getElementById('btnPreviewMarket').addEventListener('click', refreshMarketForPreview);
-      document.getElementById('btnPreviewDiscord').addEventListener('click', function () { runActionForPreview(false, true); });
+      var bmBtnEl = document.getElementById('btnPreviewBookmark');
+      if (bmBtnEl) bmBtnEl.addEventListener('click', toggleBookmarkForPreview);
+      var delBtnEl = document.getElementById('btnPreviewDelete');
+      if (delBtnEl) delBtnEl.addEventListener('click', deletePreviewReport);
+      var refBtnEl = document.getElementById('btnPreviewRefresh');
+      if (refBtnEl) refBtnEl.addEventListener('click', function () { runActionForPreview(true, false); });
+      var mktBtnEl = document.getElementById('btnPreviewMarket');
+      if (mktBtnEl) mktBtnEl.addEventListener('click', refreshMarketForPreview);
+      var discBtnEl = document.getElementById('btnPreviewDiscord');
+      if (discBtnEl) discBtnEl.addEventListener('click', function () { runActionForPreview(false, true); });
       document.addEventListener('keydown', trapModalFocus);
 
       syncHideSkipBtn();

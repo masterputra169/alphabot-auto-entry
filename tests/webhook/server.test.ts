@@ -442,4 +442,93 @@ describe('server', () => {
     expect(body.report.id).toBe('alpha-1');
     expect(refreshMarket).toHaveBeenCalledWith('alpha-1');
   });
+
+  it('serves read-only public Alpha Radar routes while keeping admin endpoints locked', async () => {
+    const reports = [
+      {
+        id: 'r-radar',
+        trigger: 'radar',
+        researchedAt: 1000,
+        overallScore: 76,
+        bookmarked: true,
+        reminded24hAt: 123,
+        project: { name: 'Public Alpha' },
+      },
+      {
+        id: 'r-win',
+        trigger: 'win',
+        researchedAt: 2000,
+        overallScore: 88,
+        project: { name: 'Private Win' },
+      },
+    ];
+    const refreshMarket = vi.fn(async (id: string) => ({
+      found: true,
+      report: { ...reports[0], id, market: { floorNative: 0.5, nativeSymbol: 'ETH' } } as never,
+    }));
+
+    const { base } = start({
+      pinAuth: {
+        required: true,
+        verify: (candidate) => candidate === 'ADMIN99',
+      },
+      research: {
+        researcher: { researchManual: vi.fn() } as never,
+        radar: { scan: vi.fn(async () => []) } as never,
+        store: { list: () => reports as never, size: reports.length },
+        refreshMarket,
+        capabilities: { freeX: true, llm: true, llmModel: 'secret-model', sorsa: false, twitterApiIo: true },
+      },
+    });
+
+    const rootHtml = await (await fetch(`${base}/`)).text();
+    const pubHtml = await (await fetch(`${base}/public`)).text();
+    expect(rootHtml).toContain('id="publicModeBadge"');
+    expect(rootHtml).not.toContain('id="researchForm"');
+    expect(pubHtml).toContain('id="publicModeBadge"');
+
+    const pubRes = await fetch(`${base}/api/public/research`);
+    expect(pubRes.status).toBe(200);
+    const pubJson = await pubRes.json() as {
+      ok: boolean;
+      mode: string;
+      botStats?: unknown;
+      capabilities: Record<string, unknown>;
+      reports: Record<string, unknown>[];
+    };
+    expect(pubJson.ok).toBe(true);
+    expect(pubJson.mode).toBe('public');
+    expect(pubJson).not.toHaveProperty('botStats');
+    expect(pubJson.capabilities).not.toHaveProperty('llmModel');
+    expect(pubJson.reports).toHaveLength(1);
+    expect(pubJson.reports[0]?.id).toBe('r-radar');
+    expect(pubJson.reports[0]).not.toHaveProperty('bookmarked');
+    expect(pubJson.reports[0]).not.toHaveProperty('reminded24hAt');
+
+    const winMarketRes = await fetch(`${base}/api/public/market`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9' },
+      body: JSON.stringify({ id: 'r-win' }),
+    });
+    expect(winMarketRes.status).toBe(404);
+
+    for (let i = 0; i < 9; i += 1) {
+      const mRes = await fetch(`${base}/api/public/market`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9' },
+        body: JSON.stringify({ id: 'r-radar' }),
+      });
+      expect(mRes.status).toBe(200);
+    }
+    const rateLimited = await fetch(`${base}/api/public/market`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9' },
+      body: JSON.stringify({ id: 'r-radar' }),
+    });
+    expect(rateLimited.status).toBe(429);
+
+    expect((await fetch(`${base}/api/research`, { method: 'POST', body: '{"query":"x"}' })).status).toBe(401);
+    expect((await fetch(`${base}/api/radar/run`, { method: 'POST' })).status).toBe(401);
+    expect((await fetch(`${base}/api/research/delete`, { method: 'POST', body: '{"id":"r-radar"}' })).status).toBe(401);
+  });
 });

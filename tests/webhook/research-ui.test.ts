@@ -70,4 +70,32 @@ describe('renderResearchHtml', () => {
     expect(html).toContain('id="reportsList"');
     expect(html).not.toContain('id="btnLogout"');
   });
+
+  it('renders a strictly read-only Public Alpha Radar view when mode is public', () => {
+    const html = renderResearchHtml({ pinRequired: true, authenticated: false, mode: 'public' });
+
+    expect(html).toContain('id="reportsList"');
+    expect(html).toContain('id="publicModeBadge"');
+    expect(html).toContain('id="btnPreviewMarket"');
+    expect(html).toContain('/api/public/research');
+    expect(html).toContain('/api/public/market');
+    expect(html).toContain('md:h-[100dvh]');
+    expect(html).toContain('md:overflow-hidden');
+    expect(html).toContain('md:h-1/5');
+    expect(html).toContain('exportMintIcs');
+
+    expect(html).not.toContain('id="researchForm"');
+    expect(html).not.toContain('id="btnRadar"');
+    expect(html).not.toContain('id="botStatsPill"');
+    expect(html).not.toContain('id="btnPreviewBookmark"');
+    expect(html).not.toContain('id="btnPreviewDelete"');
+    expect(html).not.toContain('id="btnPreviewRefresh"');
+    expect(html).not.toContain('id="btnPreviewDiscord"');
+    expect(html).not.toContain('data-filter="win"');
+    expect(html).not.toContain('data-filter="watchlist"');
+
+    const scripts = extractInlineScripts(html);
+    expect(scripts).toHaveLength(1);
+    expect(() => new Function(scripts[0]!)).not.toThrow();
+  });
 });

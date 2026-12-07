@@ -64,6 +64,8 @@ const SESSION_COOKIE = 'ab_research_session';
 const MAX_SESSIONS = 100;
 const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
+const PUBLIC_MARKET_MAX_REQ = 10;
+const PUBLIC_MARKET_WINDOW_MS = 15 * 60_000;
 const SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -96,6 +98,11 @@ function isHttpsRequest(req: IncomingMessage, publicBaseUrl: string | null | und
   if (publicBaseUrl?.startsWith('https://')) return true;
   const proto = req.headers['x-forwarded-proto'];
   return typeof proto === 'string' && (proto.split(',')[0] ?? '').trim().toLowerCase() === 'https';
+}
+
+function sanitizePublicReport(report: ResearchReport): ResearchReport {
+  const { bookmarked: _bm, reminded24hAt: _r24, reminded1hAt: _r1, ...publicFields } = report;
+  return publicFields;
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -150,6 +157,7 @@ export function createServer(deps: ServerDeps): Server {
   const researchPin = config.env.researchPin;
   const sessions = new Map<string, number>();
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  const publicMarketLimits = new Map<string, { count: number; resetAt: number }>();
   const pinRequired = deps.pinAuth ? deps.pinAuth.required : Boolean(researchPin);
   const verifyPin = (candidate: string): boolean => {
     if (deps.pinAuth) return deps.pinAuth.verify(candidate);
@@ -272,6 +280,96 @@ export function createServer(deps: ServerDeps): Server {
         .catch((error: Error) => {
           log.error('Discord OAuth callback failed', { message: error.message });
           send(res, 502, 'Could not complete the Discord connection. Check the logs.');
+        });
+      return;
+    }
+
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/public')) {
+      send(
+        res,
+        200,
+        renderResearchHtml({
+          authenticated: isResearchAuthenticated(req),
+          pinRequired,
+          mode: 'public',
+        }),
+        'text/html; charset=utf-8',
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/public/research') {
+      if (!deps.research) {
+        send(res, 503, JSON.stringify({ ok: false, error: 'Research engine is not enabled.' }), 'application/json');
+        return;
+      }
+      const { capabilities, store: rStore } = deps.research;
+      send(res, 200, JSON.stringify({
+        ok: true,
+        mode: 'public',
+        capabilities: {
+          freeX: Boolean(capabilities.freeX),
+          llm: capabilities.llm,
+          twitterApiIo: capabilities.twitterApiIo,
+        },
+        reports: rStore.list().filter((r) => r.trigger !== 'win').map(sanitizePublicReport),
+      }), 'application/json');
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/public/market') {
+      const research = deps.research;
+      if (!research || !research.refreshMarket) {
+        send(res, 503, JSON.stringify({ ok: false, error: 'Market tracker is not enabled.' }), 'application/json');
+        return;
+      }
+      const refreshMarket = research.refreshMarket;
+      const clientIp = getClientIp(req);
+      const now = Date.now();
+      const hit = publicMarketLimits.get(clientIp);
+      if (hit && now > hit.resetAt) {
+        publicMarketLimits.delete(clientIp);
+      } else if (hit && hit.count >= PUBLIC_MARKET_MAX_REQ) {
+        send(res, 429, JSON.stringify({
+          ok: false,
+          error: 'Terlalu sering cek floor. Coba lagi dalam beberapa menit.',
+        }), 'application/json');
+        return;
+      }
+      const nextCount = (!hit || now > hit.resetAt) ? 1 : hit.count + 1;
+      const nextReset = (!hit || now > hit.resetAt) ? now + PUBLIC_MARKET_WINDOW_MS : hit.resetAt;
+      if (!hit && publicMarketLimits.size >= 1000) {
+        const oldest = publicMarketLimits.keys().next().value;
+        if (oldest) publicMarketLimits.delete(oldest);
+      }
+      publicMarketLimits.set(clientIp, { count: nextCount, resetAt: nextReset });
+
+      void readBody(req)
+        .then(async (raw) => {
+          const body = JSON.parse(raw || '{}') as { id?: string };
+          const id = body.id?.trim();
+          if (!id) {
+            send(res, 400, JSON.stringify({ ok: false, error: 'id is required' }), 'application/json');
+            return;
+          }
+          const existing = research.store.list().find((r) => r.id === id);
+          if (!existing || existing.trigger === 'win') {
+            send(res, 404, JSON.stringify({ ok: false, error: 'Report not found' }), 'application/json');
+            return;
+          }
+          const result = await refreshMarket(id);
+          if (!result.report || result.report.trigger === 'win') {
+            send(res, 404, JSON.stringify({ ok: false, error: 'Report not found' }), 'application/json');
+            return;
+          }
+          send(res, 200, JSON.stringify({
+            ok: true,
+            found: result.found,
+            report: sanitizePublicReport(result.report),
+          }), 'application/json');
+        })
+        .catch((error: Error) => {
+          send(res, 400, JSON.stringify({ ok: false, error: error.message }), 'application/json');
         });
       return;
     }
