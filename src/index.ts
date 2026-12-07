@@ -12,6 +12,7 @@ import { log, registerSecret } from './logger.js';
 import { DiscordNotifier } from './notify/discord.js';
 import { WinAnnouncer } from './notify/win-announcer.js';
 import { ProjectResearcher } from './research/engine.js';
+import { mergeCtDatabase } from './research/ct-database.js';
 import { LlmResearchClient } from './research/llm-client.js';
 import { MarketTracker } from './research/market-tracker.js';
 import { MintReminder } from './research/mint-reminder.js';
@@ -104,10 +105,18 @@ async function main(): Promise<void> {
     pageSize: config.poll.pageSize,
   });
   const blockers = new BlockerReport({ config, client, store });
+  const ctDb = mergeCtDatabase(config.research);
+  log.info(`Loaded ${ctDb.totalCount} curated CT/KOL accounts`, {
+    builders: ctDb.ecosystemBuilders.length,
+    nftKols: ctDb.watchedKols.length,
+    investigators: ctDb.investigatorAccounts.length,
+  });
   const xClient = new XResearchClient({
     sorsaApiKey: config.env.sorsaApiKey,
     twitterApiIoKey: config.env.twitterApiIoKey,
-    watchedKols: config.research.watchedKols,
+    watchedKols: ctDb.watchedKols,
+    ecosystemBuilders: ctDb.ecosystemBuilders,
+    investigatorAccounts: ctDb.investigatorAccounts,
   });
   const llmClient = new LlmResearchClient({
     provider: config.env.llmProvider,

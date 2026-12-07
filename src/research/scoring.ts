@@ -340,9 +340,19 @@ function scoreMutualsAndFounder(
       notes.push(`umur X ${social.accountAgeDays}d`);
     }
 
+    if ((social.matchedBuilders?.length ?? 0) > 0) {
+      quantScore = (quantScore ?? 55) + Math.min(16, (social.matchedBuilders?.length ?? 0) * 6);
+      green.push(`Didukung Builder / Ekosistem Tier-1: ${social.matchedBuilders?.map((k) => '@' + k).join(', ')}`);
+    }
+
     if (social.matchedKols.length > 0) {
       quantScore = (quantScore ?? 55) + Math.min(12, social.matchedKols.length * 4);
       green.push(`Terkoneksi watched KOL: ${social.matchedKols.map((k) => '@' + k).join(', ')}`);
+    }
+
+    if ((social.investigatorMentions?.length ?? 0) > 0) {
+      quantScore = (quantScore ?? 55) - 18;
+      red.push(`WASPADA: Disebut akun investigator/keamanan (${social.investigatorMentions?.map((k) => '@' + k).join(', ')}) — wajib cek manual potensi scam/rug!`);
     }
 
     const mentionCount = social.communityMentions?.length ?? 0;

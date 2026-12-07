@@ -50,6 +50,8 @@ export interface XClientOptions {
   sorsaApiKey?: string | null;
   twitterApiIoKey?: string | null;
   watchedKols?: string[];
+  ecosystemBuilders?: string[];
+  investigatorAccounts?: string[];
   enableFreeProviders?: boolean;
   fetchImpl?: typeof fetch;
 }
@@ -117,20 +119,31 @@ function extractWebsiteMeta(html: string): string | null {
   return combined ? combined.slice(0, 280) : null;
 }
 
+function normalizeSet(list: readonly string[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const item of list ?? []) {
+    const clean = item.replace(/^@/, '').trim().toLowerCase();
+    if (clean) out.add(clean);
+  }
+  return out;
+}
+
 /** Fetches public X/Twitter intelligence via free open-source providers plus optional Sorsa/twitterapi.io. */
 export class XResearchClient {
   private readonly sorsaApiKey: string | null;
   private readonly twitterApiIoKey: string | null;
-  private readonly watchedKols: string[];
+  private readonly watchedKolSet: Set<string>;
+  private readonly ecosystemBuilderSet: Set<string>;
+  private readonly investigatorSet: Set<string>;
   private readonly enableFreeProviders: boolean;
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: XClientOptions = {}) {
     this.sorsaApiKey = opts.sorsaApiKey?.trim() || null;
     this.twitterApiIoKey = opts.twitterApiIoKey?.trim() || null;
-    this.watchedKols = (opts.watchedKols ?? [])
-      .map((k) => k.replace(/^@/, '').trim().toLowerCase())
-      .filter(Boolean);
+    this.watchedKolSet = normalizeSet(opts.watchedKols);
+    this.ecosystemBuilderSet = normalizeSet(opts.ecosystemBuilders);
+    this.investigatorSet = normalizeSet(opts.investigatorAccounts);
     this.enableFreeProviders = opts.enableFreeProviders ?? true;
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
@@ -508,22 +521,62 @@ export class XResearchClient {
       snapshot.giveawayMentionRatio = Math.round((hits / mentions.length) * 100);
     }
 
-    if (this.watchedKols.length > 0) {
+    const extractAtHandles = (text: string): string[] => {
+      const found: string[] = [];
+      for (const m of text.toLowerCase().matchAll(/(?:^|[^a-z0-9_])@([a-z0-9_]{1,15})\b/g)) {
+        if (m[1]) found.push(m[1]);
+      }
+      return found;
+    };
+
+    const topFollowerHandles = new Set(snapshot.topFollowers.map((h) => h.replace(/^@/, '').trim().toLowerCase()));
+    const mentionAuthors = new Set(
+      mentions.map((m) => (m.author ?? '').replace(/^@/, '').trim().toLowerCase()).filter(Boolean),
+    );
+    const allAtMentions = new Set<string>([
+      ...extractAtHandles(snapshot.bio ?? ''),
+      ...snapshot.recentTweets.flatMap((t) => extractAtHandles(t.text)),
+      ...mentions.flatMap((m) => extractAtHandles(m.text)),
+    ]);
+    const communityAtMentions = new Set<string>(
+      mentions.flatMap((m) => extractAtHandles(m.text)),
+    );
+
+    if (this.watchedKolSet.size > 0) {
       const haystack = [
         snapshot.bio ?? '',
         ...snapshot.topFollowers,
         ...snapshot.recentTweets.map((t) => t.text),
-        ...(snapshot.communityMentions ?? []).flatMap((t) => [t.author ?? '', t.text]),
+        ...mentions.flatMap((t) => [t.author ?? '', t.text]),
       ].join(' ').toLowerCase();
-
-      const matched = new Set<string>();
-      for (const kol of this.watchedKols) {
-        const escaped = kol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`(?:^|[^a-z0-9_])${escaped}(?:$|[^a-z0-9_])`).test(haystack)) {
-          matched.add(kol);
+      const tokens = new Set(haystack.match(/[a-z0-9_]{2,15}/g) ?? []);
+      const matched: string[] = [];
+      for (const kol of this.watchedKolSet) {
+        if (tokens.has(kol) || allAtMentions.has(kol) || topFollowerHandles.has(kol) || mentionAuthors.has(kol)) {
+          matched.push(kol);
         }
       }
-      snapshot.matchedKols = [...matched];
+      snapshot.matchedKols = matched;
+    }
+
+    if (this.ecosystemBuilderSet.size > 0) {
+      const matchedBuilders: string[] = [];
+      for (const builder of this.ecosystemBuilderSet) {
+        if (topFollowerHandles.has(builder) || mentionAuthors.has(builder) || allAtMentions.has(builder)) {
+          matchedBuilders.push(builder);
+        }
+      }
+      if (matchedBuilders.length > 0) snapshot.matchedBuilders = matchedBuilders;
+    }
+
+    if (this.investigatorSet.size > 0) {
+      const invHits: string[] = [];
+      for (const inv of this.investigatorSet) {
+        if (mentionAuthors.has(inv) || communityAtMentions.has(inv)) {
+          invHits.push(inv);
+        }
+      }
+      if (invHits.length > 0) snapshot.investigatorMentions = invHits;
     }
   }
 

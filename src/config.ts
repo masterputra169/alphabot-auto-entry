@@ -60,6 +60,8 @@ const fileSchema = z.object({
     radarMinEntries: z.number().int().min(0).default(25),
     cacheHours: z.number().min(1).max(720).default(72),
     watchedKols: z.array(z.string()).default([]),
+    ecosystemBuilders: z.array(z.string()).default([]),
+    investigatorAccounts: z.array(z.string()).default([]),
     preferredChains: z.array(z.string()).default([
       'ETH', 'SOL', 'BASE', 'ABS', 'MONAD', 'MEGA', 'HYPE', 'BTC', 'BERA', 'RH',
     ]),

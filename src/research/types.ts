@@ -64,6 +64,8 @@ export interface SocialSnapshot {
   viewToFollowerRatio?: number | null;
   giveawayMentionRatio?: number | null;
   matchedKols: string[];
+  matchedBuilders?: string[];
+  investigatorMentions?: string[];
   sources: SocialSource[];
   websiteUrl?: string | null;
   websiteSummary?: string | null;

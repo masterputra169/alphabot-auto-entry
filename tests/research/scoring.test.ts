@@ -373,4 +373,65 @@ describe('scoreProject', () => {
     expect(expUsd.factors.mintPricing.score).toBe(30);
     expect(expUsd.redFlags).toContain('Paid Mint mahal di bear market ($80)');
   });
+
+  it('rewards Tier-1 ecosystem builders and raises red flag on investigator mentions', () => {
+    const project = signalsFromSingleRaffle({
+      _id: '10', slug: 'builder-proj', name: 'BuilderProj', status: 'active',
+      blockchain: 'BASE', wlPrice: '0', winnerCount: 5, entryCount: 300,
+    });
+
+    const withBuilder = scoreProject({
+      project,
+      social: {
+        handle: 'builderproj',
+        followers: 4000,
+        following: 20,
+        tweetCount: 50,
+        bio: 'Onchain app',
+        createdAt: null,
+        verified: true,
+        sorsaScore: null,
+        smartFollowers: null,
+        topFollowers: [],
+        usernameChanges: null,
+        recentTweets: [],
+        avgEngagementRate: null,
+        matchedKols: [],
+        matchedBuilders: ['jessepollak'],
+        sources: ['fxtwitter', 'twitterapi.io'],
+      },
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+    expect(withBuilder.greenFlags).toContain('Didukung Builder / Ekosistem Tier-1: @jessepollak');
+    expect(withBuilder.factors.mutualsAndFounder.score).toBeGreaterThanOrEqual(62);
+
+    const withInvestigator = scoreProject({
+      project,
+      social: {
+        handle: 'builderproj',
+        followers: 4000,
+        following: 20,
+        tweetCount: 50,
+        bio: 'Onchain app',
+        createdAt: null,
+        verified: true,
+        sorsaScore: null,
+        smartFollowers: null,
+        topFollowers: [],
+        usernameChanges: null,
+        recentTweets: [],
+        avgEngagementRate: null,
+        matchedKols: [],
+        investigatorMentions: ['zachxbt'],
+        sources: ['fxtwitter', 'twitterapi.io'],
+      },
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+    expect(withInvestigator.redFlags.some((f) => f.includes('@zachxbt'))).toBe(true);
+    expect(withInvestigator.factors.mutualsAndFounder.score).toBeLessThan(45);
+  });
 });

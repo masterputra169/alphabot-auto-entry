@@ -227,4 +227,44 @@ describe('XResearchClient', () => {
     expect(snap?.websiteSummary).toBeNull();
     expect(calledUrls.some((u) => u.includes('127.0.0.1'))).toBe(false);
   });
+
+  it('matches ecosystem builders and security investigators across community mentions', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.fxtwitter.com/')) {
+        return new Response(JSON.stringify({
+          code: 200,
+          user: {
+            name: 'BaseBuild',
+            followers: 4000,
+            following: 100,
+            tweets: 50,
+            description: 'Built by @jessepollak on Base',
+          },
+        }), { status: 200 });
+      }
+      if (url.startsWith('https://api.twitterapi.io/twitter/user/last_tweets')) {
+        return new Response(JSON.stringify({ tweets: [] }), { status: 200 });
+      }
+      if (url.startsWith('https://api.twitterapi.io/twitter/tweet/advanced_search')) {
+        return new Response(JSON.stringify({
+          tweets: [
+            { text: 'Check @zachxbt on this drainer!', likeCount: 30, retweetCount: 5, replyCount: 2, author: { userName: 'alice' } },
+            { text: 'Cool mint', likeCount: 20, retweetCount: 4, replyCount: 1, author: { userName: 'keoneHD' } },
+          ],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new XResearchClient({
+      twitterApiIoKey: 'twio-key',
+      ecosystemBuilders: ['@jessepollak', '@keonehd'],
+      investigatorAccounts: ['@zachxbt'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const snap = await client.lookup('BaseBuild');
+    expect(snap?.matchedBuilders).toEqual(['jessepollak', 'keonehd']);
+    expect(snap?.investigatorMentions).toEqual(['zachxbt']);
+  });
 });
