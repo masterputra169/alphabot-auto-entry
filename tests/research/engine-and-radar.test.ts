@@ -336,4 +336,52 @@ describe('ProjectResearcher & AlphaRadar', () => {
     expect(beta?.project.supply).toBe('5000');
     expect(beta?.project.isFreeMint).toBe(true);
   });
+
+  it('deduplicates concurrent sibling wins and skips Discord alerts when win project is already cached', async () => {
+    const store = await ResearchStore.open(mkdtempSync(join(tmpdir(), 'abdupewin-')));
+    const lookup = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return null;
+    });
+    const analyze = vi.fn(async () => null);
+    const researchReport = vi.fn(async () => true);
+
+    const researcher = new ProjectResearcher({
+      config: config(),
+      client: { get: vi.fn(), budgetRemaining: 2 },
+      store,
+      xClient: { lookup } as never,
+      llmClient: { analyze } as never,
+      notifier: { researchReport },
+    });
+
+    // 3 sibling wins triggered concurrently for the same project.
+    await Promise.all([
+      researcher.researchWonRaffle({
+        _id: '1', slug: 'fido-wl', name: "LIL STARS x FIDO'S FRIENDS - WL", status: 'ended',
+        twitterUrl: 'https://x.com/fidosfriends',
+      } as RaffleForList),
+      researcher.researchWonRaffle({
+        _id: '2', slug: 'fido-fcfs', name: "LIL STARS x FIDO'S FRIENDS - FCFS", status: 'ended',
+        twitterUrl: 'https://x.com/fidosfriends',
+      } as RaffleForList),
+      researcher.researchWonRaffle({
+        _id: '3', slug: 'fido-fnf', name: "FNF x FIDO'S FRIENDS - WL", status: 'ended',
+      } as RaffleForList),
+    ]);
+
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(analyze).toHaveBeenCalledOnce();
+    expect(researchReport).toHaveBeenCalledOnce();
+
+    // Sequential follow-up win for the same already-cached project (even with a new slug) stays silent.
+    await researcher.researchWonRaffle({
+      _id: '4', slug: 'fido-another', name: "VIP x FIDO'S FRIENDS - GTD", status: 'ended',
+    } as RaffleForList);
+    expect(researchReport).toHaveBeenCalledOnce();
+
+    // Explicit manual notify on a cached project still delivers to Discord.
+    await researcher.researchManual('fido-wl', { force: false, notify: true });
+    expect(researchReport).toHaveBeenCalledTimes(2);
+  });
 });

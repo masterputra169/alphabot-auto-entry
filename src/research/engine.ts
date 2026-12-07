@@ -38,20 +38,57 @@ function slugFromInput(query: string): string | null {
 
 /** Runs end-to-end project research (Alphabot signals + X data + LLM analysis -> scored report). */
 export class ProjectResearcher {
+  private readonly inFlight = new Map<string, Promise<ResearchReport>>();
+
   constructor(private readonly deps: ProjectResearcherDeps) {}
+
+  private inFlightKeys(project: ProjectSignals): string[] {
+    const keys = [`key:${project.projectKey}`];
+    if (project.twitterHandle) keys.push(`x:${project.twitterHandle.toLowerCase()}`);
+    if (project.projectId) keys.push(`id:${project.projectId}`);
+    const norm = normalizeProjectName(project.name).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (norm.length >= 3) keys.push(`name:${norm}`);
+    return keys;
+  }
+
+  private findFreshReport(
+    project: ProjectSignals,
+    cacheHours: number,
+    nowMs: number,
+  ): ResearchReport | null {
+    const isFreshTs = (r: ResearchReport) => nowMs - r.researchedAt < cacheHours * 3_600_000;
+
+    const direct = this.deps.store.get(project.projectKey);
+    if (direct && isFreshTs(direct)) return direct;
+
+    const targetHandle = project.twitterHandle?.toLowerCase() ?? null;
+    const targetNorm = normalizeProjectName(project.name).toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const candidate of this.deps.store.list()) {
+      if (!isFreshTs(candidate)) continue;
+      if (targetHandle && candidate.project.twitterHandle?.toLowerCase() === targetHandle) {
+        return candidate;
+      }
+      if (targetNorm.length >= 3) {
+        const candNorm = normalizeProjectName(candidate.project.name).toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (candNorm === targetNorm) return candidate;
+      }
+    }
+    return null;
+  }
 
   async researchProject(
     project: ProjectSignals,
     trigger: ResearchTrigger,
-    opts: { force?: boolean; notify?: boolean } = {},
+    opts: { force?: boolean; notify?: boolean; notifyOnCacheHit?: boolean } = {},
   ): Promise<ResearchReport> {
     const now = this.deps.now ?? Date.now;
     const { cacheHours, preferredChains } = this.deps.config.research;
+    const nowMs = now();
 
-    if (!opts.force && this.deps.store.isFresh(project.projectKey, cacheHours, now())) {
-      const cached = this.deps.store.get(project.projectKey);
+    if (!opts.force) {
+      const cached = this.findFreshReport(project, cacheHours, nowMs);
       if (cached) {
-        if (opts.notify) {
+        if (opts.notify && opts.notifyOnCacheHit !== false) {
           void this.deps.notifier.researchReport(cached).catch((err: Error) => {
             log.warn(`Could not send cached research report for ${cached.project.name}`, {
               message: err.message,
@@ -62,6 +99,34 @@ export class ProjectResearcher {
       }
     }
 
+    const keys = this.inFlightKeys(project);
+    if (!opts.force) {
+      for (const k of keys) {
+        const active = this.inFlight.get(k);
+        if (active) return active;
+      }
+    }
+
+    const task = this.executeResearch(project, trigger, opts, preferredChains, now).finally(() => {
+      for (const k of keys) {
+        if (this.inFlight.get(k) === task) this.inFlight.delete(k);
+      }
+    });
+    if (!opts.force) {
+      for (const k of keys) {
+        this.inFlight.set(k, task);
+      }
+    }
+    return task;
+  }
+
+  private async executeResearch(
+    project: ProjectSignals,
+    trigger: ResearchTrigger,
+    opts: { force?: boolean; notify?: boolean; notifyOnCacheHit?: boolean },
+    preferredChains: string[],
+    now: () => number,
+  ): Promise<ResearchReport> {
     const social = project.twitterHandle
       ? await this.deps.xClient.lookup(project.twitterHandle)
       : null;
@@ -123,12 +188,24 @@ export class ProjectResearcher {
     }
 
     const signals = signalsFromSingleRaffle(enriched);
-    const report = await this.researchProject(signals, 'win', { notify: true });
-    log.info(`Researched won project ${report.project.name}`, {
-      score: report.overallScore,
-      confidence: report.confidence,
-      verdict: report.verdict,
+    const cacheBefore = this.findFreshReport(
+      signals,
+      this.deps.config.research.cacheHours,
+      (this.deps.now ?? Date.now)(),
+    );
+    const report = await this.researchProject(signals, 'win', {
+      notify: true,
+      notifyOnCacheHit: false,
     });
+    if (cacheBefore) {
+      log.debug(`Skipped duplicate win research alert for ${report.project.name}`);
+    } else {
+      log.info(`Researched won project ${report.project.name}`, {
+        score: report.overallScore,
+        confidence: report.confidence,
+        verdict: report.verdict,
+      });
+    }
     return report;
   }
 
