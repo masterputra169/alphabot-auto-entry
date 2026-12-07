@@ -55,7 +55,7 @@ const fileSchema = z.object({
     enabled: z.boolean().default(true),
     autoResearchWins: z.boolean().default(true),
     radarEnabled: z.boolean().default(true),
-    radarIntervalHours: z.number().min(1).max(168).default(12),
+    radarIntervalHours: z.number().min(1).max(168).default(6),
     radarMaxProjectsPerCycle: z.number().int().min(1).max(20).default(5),
     radarMinEntries: z.number().int().min(0).default(25),
     cacheHours: z.number().min(1).max(720).default(72),

@@ -39,7 +39,7 @@
     "enabled": true,
     "autoResearchWins": true,
     "radarEnabled": true,
-    "radarIntervalHours": 12,
+    "radarIntervalHours": 6,
     "radarMaxProjectsPerCycle": 5,
     "radarMinEntries": 25,
     "cacheHours": 72,
