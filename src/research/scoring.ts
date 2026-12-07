@@ -140,18 +140,61 @@ export function aggregateProjectSignals(raffles: readonly RaffleForList[]): Proj
   return results;
 }
 
+const ETH_EVM_CHAINS = new Set([
+  'ETH', 'BASE', 'ABS', 'MEGA', 'OP', 'ARB', 'RH', 'BLAST', 'LINEA', 'SCROLL', 'ZORA',
+]);
+
+function paidMintThresholds(priceLabel: string, blockchain?: string): { cheapMax: number; midMax: number } {
+  const lower = priceLabel.toLowerCase();
+  if (/\$|\busdc?\b|\busdt\b/.test(lower)) return { cheapMax: 20, midMax: 60 };
+  if (/\bbtc\b|₿/.test(lower)) return { cheapMax: 0.0003, midMax: 0.001 };
+  if (/\bsol\b/.test(lower)) return { cheapMax: 0.2, midMax: 0.6 };
+  if (/\beth\b|Ξ/.test(lower)) return { cheapMax: 0.008, midMax: 0.025 };
+
+  const chain = blockchain?.trim().toUpperCase() ?? '';
+  if (chain === 'SOL' || chain === 'SOLANA') return { cheapMax: 0.2, midMax: 0.6 };
+  if (chain === 'BTC' || chain === 'ORDINALS') return { cheapMax: 0.0003, midMax: 0.001 };
+  if (ETH_EVM_CHAINS.has(chain)) return { cheapMax: 0.008, midMax: 0.025 };
+  return { cheapMax: 1, midMax: 5 };
+}
+
 function scoreMintPricing(project: ProjectSignals): { factor: FactorScore; green?: string; red?: string } {
   if (project.isFreeMint === true) {
     return {
-      factor: { score: 88, summary: 'Free Mint (risiko modal rendah, R:R optimal)' },
+      factor: { score: 90, summary: 'Free Mint (risiko modal rendah, R:R optimal di bear market)' },
       green: 'Free Mint (WL Price 0)',
     };
   }
   if (project.isFreeMint === false) {
-    const priceLabel = project.wlPrice ?? project.pubPrice ?? 'Paid';
+    const priceLabel = (project.wlPrice ?? '').trim() || (project.pubPrice ?? '').trim() || 'Paid';
+    const amount = parseNumeric(priceLabel);
+    if (amount === null) {
+      return {
+        factor: { score: 44, summary: `Paid Mint (${priceLabel}) — perlu validasi demand kuat` },
+        red: `Paid Mint (${priceLabel})`,
+      };
+    }
+
+    const { cheapMax, midMax } = paidMintThresholds(priceLabel, project.blockchain);
+    if (amount <= cheapMax) {
+      return {
+        factor: {
+          score: 68,
+          summary: `Paid Mint murah (${priceLabel}) — risiko modal relatif rendah di bear market`,
+        },
+      };
+    }
+    if (amount <= midMax) {
+      return {
+        factor: {
+          score: 48,
+          summary: `Paid Mint sedang (${priceLabel}) — perlu validasi demand kuat di bear market`,
+        },
+      };
+    }
     return {
-      factor: { score: 44, summary: `Paid Mint (${priceLabel}) — perlu validasi demand kuat` },
-      red: `Paid Mint (${priceLabel})`,
+      factor: { score: 30, summary: `Paid Mint mahal (${priceLabel}) — risiko tinggi di bear market` },
+      red: `Paid Mint mahal di bear market (${priceLabel})`,
     };
   }
   return {
@@ -182,14 +225,14 @@ function scoreWlScarcity(project: ProjectSignals): { factor: FactorScore; green?
 
   const ratio = project.avgCompetitionRatio;
   if (ratio !== null) {
-    if (ratio >= 80) {
+    if (ratio >= 50) {
       score += 26;
       notes.push(`kompetisi ketat (${ratio} entries/slot)`);
       green = `Demand tinggi (${ratio}x entries/slot)`;
-    } else if (ratio >= 30) {
+    } else if (ratio >= 20) {
       score += 18;
       notes.push(`demand sehat (${ratio} entries/slot)`);
-    } else if (ratio >= 10) {
+    } else if (ratio >= 8) {
       score += 8;
       notes.push(`kompetisi sedang (${ratio} entries/slot)`);
     } else {
@@ -253,8 +296,8 @@ function scoreMutualsAndFounder(
       notes.push(`Sorsa score ${social.sorsaScore}`);
     } else {
       if (social.followers !== null) {
-        quantScore = social.followers >= 25_000 ? 66
-          : (social.followers >= 5_000 ? 56 : (social.followers >= 1_000 ? 48 : 38));
+        quantScore = social.followers >= 15_000 ? 66
+          : (social.followers >= 3_000 ? 56 : (social.followers >= 800 ? 48 : 38));
         notes.push(`${social.followers.toLocaleString('en-US')} followers`);
       }
 
@@ -491,9 +534,9 @@ export function scoreProject(opts: ScoreProjectOptions): ResearchReport {
 
   let verdict: ResearchVerdict;
   if (trigger === 'win') {
-    verdict = overallScore >= 72 ? 'MUST_MINT' : (overallScore >= 50 ? 'WATCH' : 'SKIP');
+    verdict = overallScore >= 66 ? 'MUST_MINT' : (overallScore >= 48 ? 'WATCH' : 'SKIP');
   } else {
-    verdict = overallScore >= 70 ? 'CHASE_WL' : (overallScore >= 50 ? 'WATCH' : 'SKIP');
+    verdict = overallScore >= 64 ? 'CHASE_WL' : (overallScore >= 48 ? 'WATCH' : 'SKIP');
   }
 
   let websiteHost: string | null = null;

@@ -319,4 +319,58 @@ describe('scoreProject', () => {
     });
     expect(report.greenFlags.some((f) => f.includes('Komunitas Discord aktif (240/1200 online, 20%)'))).toBe(true);
   });
+
+  it('scores paid mint tiers cleanly using bear-market thresholds across chains', () => {
+    const cheapEth = scoreProject({
+      project: signalsFromSingleRaffle({
+        _id: '1', slug: 'cheap-eth', name: 'Cheap ETH', status: 'active',
+        blockchain: 'ETH', wlPrice: '0.005 ETH',
+      }),
+      social: null,
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['ETH'],
+    });
+    expect(cheapEth.factors.mintPricing.score).toBe(68);
+    expect(cheapEth.redFlags.some((f) => f.includes('Paid Mint'))).toBe(false);
+
+    const midSol = scoreProject({
+      project: signalsFromSingleRaffle({
+        _id: '2', slug: 'mid-sol', name: 'Mid SOL', status: 'active',
+        blockchain: 'SOL', wlPrice: '0.4 SOL',
+      }),
+      social: null,
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['SOL'],
+    });
+    expect(midSol.factors.mintPricing.score).toBe(48);
+    expect(midSol.redFlags.some((f) => f.includes('Paid Mint'))).toBe(false);
+
+    const expEth = scoreProject({
+      project: signalsFromSingleRaffle({
+        _id: '3', slug: 'exp-eth', name: 'Expensive ETH', status: 'active',
+        blockchain: 'ETH', wlPrice: '0.05 ETH',
+      }),
+      social: null,
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['ETH'],
+    });
+    expect(expEth.factors.mintPricing.score).toBe(30);
+    expect(expEth.redFlags).toContain('Paid Mint mahal di bear market (0.05 ETH)');
+
+    const expUsd = scoreProject({
+      project: signalsFromSingleRaffle({
+        _id: '4', slug: 'exp-usd', name: 'Expensive USD', status: 'active',
+        blockchain: 'BASE', wlPrice: '$80',
+      }),
+      social: null,
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+    expect(expUsd.factors.mintPricing.score).toBe(30);
+    expect(expUsd.redFlags).toContain('Paid Mint mahal di bear market ($80)');
+  });
 });
