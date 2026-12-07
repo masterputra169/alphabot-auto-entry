@@ -211,4 +211,54 @@ describe('WinAnnouncer', () => {
     expect(onWin).toHaveBeenCalledOnce();
     expect(onWin).toHaveBeenCalledWith(raffle, { mintAddress: '0x1' });
   });
+
+  it('announces pending_unconfirmed, raw pending-message, and recent 24h wins during reconcile', async () => {
+    const now = 1_700_000_000_000;
+    const winners = [
+      { _id: '11', slug: 'expired-unconfirmed', name: 'Expired Unconfirmed', status: 'ended', entry: { mintAddress: '0xA', entries: 2 } },
+      { _id: '12', slug: 'raw-pending', name: 'Raw Pending', status: 'ended' },
+      { _id: '13', slug: 'recent-manual', name: 'Recent Manual', status: 'ended', endDate: now - 3_600_000 },
+      { _id: '14', slug: 'old-manual', name: 'Old Manual', status: 'ended', endDate: now - 48 * 3_600_000 },
+    ] as RaffleForList[];
+
+    const store = await EntryStore.open(mkdtempSync(join(tmpdir(), 'abwinrec-')));
+    await store.record({
+      slug: 'expired-unconfirmed',
+      name: 'Expired Unconfirmed',
+      at: now - 48 * 3_600_000,
+      success: false,
+      entries: null,
+      reason: 'pending_unconfirmed',
+      retryAfter: now + 3_600_000,
+      pendingRegistration: false,
+    });
+    await store.record({
+      slug: 'raw-pending',
+      name: 'Raw Pending',
+      at: now - 48 * 3_600_000,
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: now + 3_600_000,
+      pendingRegistration: false,
+    });
+
+    const won = vi.fn(async () => true);
+    const announcer = new WinAnnouncer({
+      store,
+      notifier: { won } as never,
+      client: { get: vi.fn(async () => ({ raffles: winners })) } as never,
+      intervalSeconds: 600,
+      reconcileHours: 0.5,
+      pageSize: 50,
+      now: () => now,
+    });
+
+    expect(await announcer.reconcile()).toBe(3);
+    expect(won).toHaveBeenCalledTimes(3);
+    expect(won).toHaveBeenCalledWith(winners[0], { mintAddress: '0xA', entries: 2 });
+    expect(store.wonCount).toBe(4);
+    expect(store.get('old-manual')?.won).toBe(true);
+    expect(store.pendingWins()).toHaveLength(0);
+  });
 });

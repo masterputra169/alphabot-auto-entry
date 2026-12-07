@@ -5,7 +5,7 @@
     "pageSize": 50,
     "resolveDiscordRequirements": true,
     "maxResolvesPerCycle": 10,
-    "reconcileWinsHours": 6
+    "reconcileWinsHours": 0.5
   },
   "entry": {
     "delayMs": 700,

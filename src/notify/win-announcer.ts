@@ -1,9 +1,15 @@
 import type { AlphabotClient } from '../api/client.js';
-import { listWonRaffles } from '../api/raffles.js';
+import { isPendingRegistrationMessage, listWonRaffles } from '../api/raffles.js';
 import type { RaffleEntry, RaffleForList } from '../api/types.js';
 import type { EntryRecord, EntryStore } from '../core/store.js';
 import { log } from '../logger.js';
 import type { DiscordNotifier } from './discord.js';
+
+const RECENT_WIN_WINDOW_MS = 24 * 3_600_000;
+
+function isRecentWin(raffle: RaffleForList, nowMs: number): boolean {
+  return typeof raffle.endDate === 'number' && nowMs - raffle.endDate <= RECENT_WIN_WINDOW_MS;
+}
 
 export interface WinAnnouncerDeps {
   store: Pick<EntryStore, 'markWon' | 'settleWin' | 'pendingWins' | 'get' | 'seedWon'>;
@@ -16,6 +22,7 @@ export interface WinAnnouncerDeps {
   pageSize: number;
   /** Optional async hook triggered whenever a new win is recorded (e.g. auto-research). */
   onWin?: (raffle: RaffleForList, entry: RaffleEntry | undefined) => Promise<void> | void;
+  now?: () => number;
 }
 
 /**
@@ -89,14 +96,22 @@ export class WinAnnouncer {
       return 0;
     }
 
+    const nowMs = (this.deps.now ?? Date.now)();
     let announced = 0;
     for (const raffle of won) {
       const record = this.deps.store.get(raffle.slug);
       if (record?.won) continue;
 
-      // A win on a raffle this bot never entered belongs to the owner, not to
-      // the bot, and on a first run there could be years of them.
-      if (!record?.success && !record?.pendingRegistration) {
+      const knownEntry = Boolean(
+        record?.success
+        || record?.pendingRegistration
+        || record?.reason === 'pending_unconfirmed'
+        || isPendingRegistrationMessage(record?.reason)
+        || isRecentWin(raffle, nowMs),
+      );
+      // An old win (> 24h) on a raffle this bot never entered belongs to the owner's
+      // historical wins, so seed it quietly on first run instead of spamming Discord.
+      if (!knownEntry) {
         log.info(`Recording a win this bot did not enter: ${raffle.slug}`, { name: raffle.name });
         await this.deps.store.seedWon(raffle.slug, raffle.name);
         continue;
@@ -104,8 +119,8 @@ export class WinAnnouncer {
 
       log.warn(`Alphabot reports a win nobody announced: ${raffle.slug}`, { name: raffle.name });
       if (!await this.deps.store.markWon(raffle.slug, raffle.name)) continue;
-      this.triggerOnWin(raffle, undefined);
-      if (await this.deliver(raffle, undefined)) announced += 1;
+      this.triggerOnWin(raffle, raffle.entry);
+      if (await this.deliver(raffle, raffle.entry)) announced += 1;
     }
 
     return announced;
