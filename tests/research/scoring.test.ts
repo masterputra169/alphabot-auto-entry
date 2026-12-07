@@ -434,4 +434,56 @@ describe('scoreProject', () => {
     expect(withInvestigator.redFlags.some((f) => f.includes('@zachxbt'))).toBe(true);
     expect(withInvestigator.factors.mutualsAndFounder.score).toBeLessThan(45);
   });
+
+  it('applies +2 per matched alpha caller capped at +6', () => {
+    const project = signalsFromSingleRaffle({
+      _id: '11', slug: 'alpha-caller-proj', name: 'AlphaCallerProj', status: 'active',
+      blockchain: 'BASE', wlPrice: '0', winnerCount: 5, entryCount: 300,
+    });
+
+    const makeSocial = (matchedAlphaCallers: string[]): SocialSnapshot => ({
+      handle: 'alphacallerproj',
+      followers: 4000,
+      following: 20,
+      tweetCount: 50,
+      bio: 'NFT collection',
+      createdAt: null,
+      verified: true,
+      sorsaScore: null,
+      smartFollowers: null,
+      topFollowers: [],
+      usernameChanges: null,
+      recentTweets: [],
+      avgEngagementRate: null,
+      matchedKols: [],
+      matchedAlphaCallers,
+      sources: ['fxtwitter', 'twitterapi.io'],
+    });
+
+    const baseline = scoreProject({
+      project,
+      social: makeSocial([]),
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+    const twoCallers = scoreProject({
+      project,
+      social: makeSocial(['cookerflips', 'pastelalpha']),
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+    const fiveCallers = scoreProject({
+      project,
+      social: makeSocial(['cookerflips', 'pastelalpha', 'zenacademy', 'flamingodao', 's4mmyeth']),
+      llm: null,
+      trigger: 'radar',
+      preferredChains: ['BASE'],
+    });
+
+    expect(twoCallers.factors.mutualsAndFounder.score - baseline.factors.mutualsAndFounder.score).toBe(4);
+    expect(fiveCallers.factors.mutualsAndFounder.score - baseline.factors.mutualsAndFounder.score).toBe(6);
+    expect(twoCallers.greenFlags).toContain('Early signal Alpha Caller: @cookerflips, @pastelalpha');
+  });
 });

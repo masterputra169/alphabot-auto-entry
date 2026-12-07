@@ -1,8 +1,9 @@
 /**
- * Curated CT / KOL database across three tiers:
- * 1) Security / On-Chain Investigators (watchlist warning signal)
- * 2) Tier-1 Ecosystem / Chain / DeFi / Infra Builders, VCs & Analysts (+6 weight)
- * 3) Niche NFT CT, Whales, Traders, Indonesian CT, Ordinals & Gaming (+4 weight)
+ * Curated CT / KOL database across four tiers:
+ * 1) Security / On-Chain Investigators (watchlist warning signal, -18 + red flag)
+ * 2) Tier-1 Ecosystem / Chain / DeFi / Infra Builders, VCs & Analytics (+6, cap +16)
+ * 3) Niche NFT CT, Whales, Traders, Indonesian CT, Ordinals & Gaming (+4, cap +12)
+ * 4) Curated Organic Alpha Callers, Collector DAOs & Mint Researchers (+2, cap +6)
  *
  * Every handle conforms to X username rules (2-15 lowercase alphanumeric/underscore chars).
  */
@@ -708,6 +709,87 @@ export const DEFAULT_NFT_CT_KOLS: readonly string[] = [
   'rabby_io',
 ];
 
+export const DEFAULT_ALPHA_CALLERS: readonly string[] = [
+  // Curated Collector DAOs & Reputable Alpha Pass Communities
+  'zenacademy',
+  'neotokyocode',
+  'llamaverse_',
+  'pastelalpha',
+  'nanopass',
+  'cetsoncreck',
+  'ordinalmaxibiz',
+  'degenerateape',
+  'flamingodao',
+  'pleasrdao',
+  'fingerprintsdao',
+  'squiggledao',
+  'seedclubhq',
+  'wassiesbywassie',
+  'moca_network',
+  'godhatesnftees',
+  'imaginaryones',
+  'projectpxn',
+  'digidaigaku',
+  'kprverse',
+  'monad_daily',
+  'solanadaily',
+  // High-Signal Organic Alpha Callers, On-Chain & NFT Researchers
+  'cookerflips',
+  'functi0nzer0',
+  '0xfoobar',
+  'poordart',
+  'redphonecrypto',
+  'degenharambe',
+  '0xlawliette',
+  '0xwangarian',
+  '0xjaypeg',
+  '0xlofty',
+  'hustlepedia',
+  'kmanu_88',
+  'alex_valaitis',
+  'kieranwarwick',
+  'cagyjan1',
+  'brycent_',
+  '0xsteady',
+  'arndxt_xo',
+  'belizardd',
+  'corleonescrypto',
+  '0xelonmoney',
+  'stacy_muur',
+  'eli5_defi',
+  'defi_mochi',
+  'the_smart_ape',
+  'rektdiomedes',
+  'hiteshmalviya_',
+  'degenping',
+  '0xuberm',
+  'banditxbt',
+  'jussy_world',
+  'sol_jakey',
+  'sol_nxxn',
+  'icobeast',
+  'nftpiggy',
+  'nft_dreww',
+  '0xchudnov',
+  's4mmyeth',
+  'defi_squared_',
+  '0x_fxnction',
+  'crypto_linn',
+  '0xbi',
+  '0xtuba',
+  'katexbt',
+  'chilla_ct',
+  'alpha_pls',
+  'blocmates_',
+  'shoalresearch',
+  'fourpillarsfp',
+  'kairos_res',
+  'oak_research',
+  'nftinspect',
+  'parsec_finance',
+  'nansen_intern',
+];
+
 const HANDLE_RE = /^[a-z0-9_]{2,15}$/;
 
 export function normalizeHandleList(items: readonly string[]): string[] {
@@ -726,17 +808,20 @@ export interface MergedCtDatabase {
   investigatorAccounts: string[];
   ecosystemBuilders: string[];
   watchedKols: string[];
+  alphaCallers: string[];
   totalCount: number;
 }
 
 /**
  * Merges built-in curated CT/KOL accounts with custom user overrides from config.json.
- * Enforces strict priority without overlap: Investigators > Ecosystem Builders > NFT CT.
+ * Enforces strict priority without overlap:
+ * Investigators > Ecosystem Builders > NFT CT > Alpha Callers.
  */
 export function mergeCtDatabase(custom: {
   watchedKols?: readonly string[];
   ecosystemBuilders?: readonly string[];
   investigatorAccounts?: readonly string[];
+  alphaCallers?: readonly string[];
 } = {}): MergedCtDatabase {
   const investigators = normalizeHandleList([
     ...DEFAULT_INVESTIGATOR_ACCOUNTS,
@@ -754,11 +839,18 @@ export function mergeCtDatabase(custom: {
     ...DEFAULT_NFT_CT_KOLS,
     ...(custom.watchedKols ?? []),
   ]).filter((h) => !invSet.has(h) && !builderSet.has(h));
+  const kolSet = new Set(kols);
+
+  const alphaCallers = normalizeHandleList([
+    ...DEFAULT_ALPHA_CALLERS,
+    ...(custom.alphaCallers ?? []),
+  ]).filter((h) => !invSet.has(h) && !builderSet.has(h) && !kolSet.has(h));
 
   return {
     investigatorAccounts: investigators,
     ecosystemBuilders: builders,
     watchedKols: kols,
-    totalCount: investigators.length + builders.length + kols.length,
+    alphaCallers,
+    totalCount: investigators.length + builders.length + kols.length + alphaCallers.length,
   };
 }

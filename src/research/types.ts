@@ -65,6 +65,7 @@ export interface SocialSnapshot {
   giveawayMentionRatio?: number | null;
   matchedKols: string[];
   matchedBuilders?: string[];
+  matchedAlphaCallers?: string[];
   investigatorMentions?: string[];
   sources: SocialSource[];
   websiteUrl?: string | null;

@@ -350,6 +350,11 @@ function scoreMutualsAndFounder(
       green.push(`Terkoneksi watched KOL: ${social.matchedKols.map((k) => '@' + k).join(', ')}`);
     }
 
+    if ((social.matchedAlphaCallers?.length ?? 0) > 0) {
+      quantScore = (quantScore ?? 55) + Math.min(6, (social.matchedAlphaCallers?.length ?? 0) * 2);
+      green.push(`Early signal Alpha Caller: ${social.matchedAlphaCallers?.map((k) => '@' + k).join(', ')}`);
+    }
+
     if ((social.investigatorMentions?.length ?? 0) > 0) {
       quantScore = (quantScore ?? 55) - 18;
       red.push(`WASPADA: Disebut akun investigator/keamanan (${social.investigatorMentions?.map((k) => '@' + k).join(', ')}) — wajib cek manual potensi scam/rug!`);

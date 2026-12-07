@@ -76,7 +76,12 @@ function buildPrompt(
       `Bio: ${social.bio ?? 'N/A'}`,
       `Engagement Rate: ${social.avgEngagementRate !== null ? social.avgEngagementRate + '%' : 'N/A'}`,
       `Views Rata-rata Tweet: ${social.avgViews ?? 'N/A'} | View/Follower Ratio: ${social.viewToFollowerRatio != null ? social.viewToFollowerRatio + '%' : 'N/A'} | Rasio Mention Giveaway: ${social.giveawayMentionRatio != null ? social.giveawayMentionRatio + '%' : 'N/A'}`,
+      `Matched Builders: ${(social.matchedBuilders?.length ?? 0) > 0 ? social.matchedBuilders!.join(', ') : 'None'}`,
       `Matched Watched KOLs: ${social.matchedKols.length > 0 ? social.matchedKols.join(', ') : 'None'}`,
+      `Matched Alpha Callers: ${(social.matchedAlphaCallers?.length ?? 0) > 0 ? social.matchedAlphaCallers!.join(', ') : 'None'}`,
+      ...(social.investigatorMentions && social.investigatorMentions.length > 0
+        ? [`Investigator Alerts: ${social.investigatorMentions.join(', ')}`]
+        : []),
     );
     if (social.recentTweets.length > 0) {
       lines.push('Tweet Terbaru:');

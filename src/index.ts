@@ -109,6 +109,7 @@ async function main(): Promise<void> {
   log.info(`Loaded ${ctDb.totalCount} curated CT/KOL accounts`, {
     builders: ctDb.ecosystemBuilders.length,
     nftKols: ctDb.watchedKols.length,
+    alphaCallers: ctDb.alphaCallers.length,
     investigators: ctDb.investigatorAccounts.length,
   });
   const xClient = new XResearchClient({
@@ -117,6 +118,7 @@ async function main(): Promise<void> {
     watchedKols: ctDb.watchedKols,
     ecosystemBuilders: ctDb.ecosystemBuilders,
     investigatorAccounts: ctDb.investigatorAccounts,
+    alphaCallers: ctDb.alphaCallers,
   });
   const llmClient = new LlmResearchClient({
     provider: config.env.llmProvider,

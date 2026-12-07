@@ -52,6 +52,7 @@ export interface XClientOptions {
   watchedKols?: string[];
   ecosystemBuilders?: string[];
   investigatorAccounts?: string[];
+  alphaCallers?: string[];
   enableFreeProviders?: boolean;
   fetchImpl?: typeof fetch;
 }
@@ -135,6 +136,7 @@ export class XResearchClient {
   private readonly watchedKolSet: Set<string>;
   private readonly ecosystemBuilderSet: Set<string>;
   private readonly investigatorSet: Set<string>;
+  private readonly alphaCallerSet: Set<string>;
   private readonly enableFreeProviders: boolean;
   private readonly fetchImpl: typeof fetch;
 
@@ -144,6 +146,7 @@ export class XResearchClient {
     this.watchedKolSet = normalizeSet(opts.watchedKols);
     this.ecosystemBuilderSet = normalizeSet(opts.ecosystemBuilders);
     this.investigatorSet = normalizeSet(opts.investigatorAccounts);
+    this.alphaCallerSet = normalizeSet(opts.alphaCallers);
     this.enableFreeProviders = opts.enableFreeProviders ?? true;
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
@@ -567,6 +570,16 @@ export class XResearchClient {
         }
       }
       if (matchedBuilders.length > 0) snapshot.matchedBuilders = matchedBuilders;
+    }
+
+    if (this.alphaCallerSet.size > 0) {
+      const matchedAlphaCallers: string[] = [];
+      for (const caller of this.alphaCallerSet) {
+        if (topFollowerHandles.has(caller) || mentionAuthors.has(caller) || allAtMentions.has(caller)) {
+          matchedAlphaCallers.push(caller);
+        }
+      }
+      if (matchedAlphaCallers.length > 0) snapshot.matchedAlphaCallers = matchedAlphaCallers;
     }
 
     if (this.investigatorSet.size > 0) {

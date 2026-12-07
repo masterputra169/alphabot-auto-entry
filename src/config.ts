@@ -62,6 +62,7 @@ const fileSchema = z.object({
     watchedKols: z.array(z.string()).default([]),
     ecosystemBuilders: z.array(z.string()).default([]),
     investigatorAccounts: z.array(z.string()).default([]),
+    alphaCallers: z.array(z.string()).default([]),
     preferredChains: z.array(z.string()).default([
       'ETH', 'SOL', 'BASE', 'ABS', 'MONAD', 'MEGA', 'HYPE', 'BTC', 'BERA', 'RH',
     ]),

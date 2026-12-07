@@ -267,4 +267,45 @@ describe('XResearchClient', () => {
     expect(snap?.matchedBuilders).toEqual(['jessepollak', 'keonehd']);
     expect(snap?.investigatorMentions).toEqual(['zachxbt']);
   });
+
+  it('matches curated alpha callers strictly via @handle, author, or topFollowers (no prose false positives)', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.fxtwitter.com/')) {
+        return new Response(JSON.stringify({
+          code: 200,
+          user: {
+            name: 'AlphaMint',
+            followers: 3000,
+            following: 50,
+            tweets: 20,
+            description: 'Organic alpha caller group and zenacademy prose word without @',
+          },
+        }), { status: 200 });
+      }
+      if (url.startsWith('https://api.twitterapi.io/twitter/user/last_tweets')) {
+        return new Response(JSON.stringify({
+          tweets: [
+            { text: 'Collab with @cookerflips soon', likeCount: 10, retweetCount: 2, replyCount: 1, viewCount: 200 },
+          ],
+        }), { status: 200 });
+      }
+      if (url.startsWith('https://api.twitterapi.io/twitter/tweet/advanced_search')) {
+        return new Response(JSON.stringify({
+          tweets: [
+            { text: 'Early alpha mint worth watching', likeCount: 25, retweetCount: 4, replyCount: 2, author: { userName: 'PastelAlpha' } },
+          ],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new XResearchClient({
+      twitterApiIoKey: 'twio-key',
+      alphaCallers: ['@zenacademy', '@cookerflips', '@pastelalpha'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const snap = await client.lookup('AlphaMint');
+    expect(snap?.matchedAlphaCallers).toEqual(['cookerflips', 'pastelalpha']);
+  });
 });
