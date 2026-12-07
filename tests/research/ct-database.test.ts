@@ -4,16 +4,28 @@ import {
   DEFAULT_INVESTIGATOR_ACCOUNTS,
   DEFAULT_NFT_CT_KOLS,
   mergeCtDatabase,
+  normalizeHandleList,
 } from '../../src/research/ct-database.js';
 
 describe('ct-database', () => {
-  it('provides at least 300 curated valid X handles with zero overlap across tiers', () => {
+  it('provides at least 500 curated valid X handles with zero overlap across tiers', () => {
     const db = mergeCtDatabase();
 
-    expect(db.totalCount).toBeGreaterThanOrEqual(300);
-    expect(DEFAULT_ECOSYSTEM_BUILDERS.length).toBeGreaterThan(80);
-    expect(DEFAULT_NFT_CT_KOLS.length).toBeGreaterThan(150);
-    expect(DEFAULT_INVESTIGATOR_ACCOUNTS.length).toBeGreaterThanOrEqual(20);
+    expect(db.totalCount).toBeGreaterThanOrEqual(500);
+    expect(db.ecosystemBuilders.length).toBeGreaterThanOrEqual(140);
+    expect(db.watchedKols.length).toBeGreaterThanOrEqual(320);
+    expect(db.investigatorAccounts.length).toBeGreaterThanOrEqual(30);
+
+    // Every source array must be clean and deduplicated (no invalid/dropped entries)
+    expect(normalizeHandleList(DEFAULT_INVESTIGATOR_ACCOUNTS).length).toBe(
+      DEFAULT_INVESTIGATOR_ACCOUNTS.length
+    );
+    expect(normalizeHandleList(DEFAULT_ECOSYSTEM_BUILDERS).length).toBe(
+      DEFAULT_ECOSYSTEM_BUILDERS.length
+    );
+    expect(normalizeHandleList(DEFAULT_NFT_CT_KOLS).length).toBe(
+      DEFAULT_NFT_CT_KOLS.length
+    );
 
     const all = [
       ...db.investigatorAccounts,
@@ -24,6 +36,31 @@ describe('ct-database', () => {
 
     for (const handle of all) {
       expect(handle).toMatch(/^[a-z0-9_]{2,15}$/);
+    }
+  });
+
+  it('includes requested global, Indonesian CT, builder, and investigator handles in expected tiers', () => {
+    const db = mergeCtDatabase();
+
+    for (const kol of [
+      'guaremperor',
+      'idnft_',
+      'coinvestasi',
+      'yunepto',
+      'yanzero_',
+      'pintuid',
+      'ansem',
+    ]) {
+      expect(db.watchedKols).toContain(kol);
+    }
+    expect(db.ecosystemBuilders).not.toContain('ansem');
+
+    for (const builder of ['jessepollak', 'keonehd', 'delphi_digital']) {
+      expect(db.ecosystemBuilders).toContain(builder);
+    }
+
+    for (const investigator of ['zachxbt', 'scamsniffer', 'misttrack_io']) {
+      expect(db.investigatorAccounts).toContain(investigator);
     }
   });
 
