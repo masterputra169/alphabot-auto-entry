@@ -8,11 +8,11 @@ import type { EntryStore } from './store.js';
 /** Reserve GETs for the poller's active-raffle scan. */
 const BUDGET_RESERVE = 2;
 const EXTRA_PAGE_RESERVE = 5;
-const DEFAULT_TIMEOUT_MS = 30 * 60_000;
+const DEFAULT_TIMEOUT_MS = 60 * 60_000;
 
 export interface PendingVerifierDeps {
   client: Pick<AlphabotClient, 'get' | 'budgetRemaining'>;
-  store: Pick<EntryStore, 'pendingRegistrations' | 'confirmPending' | 'clearPending'>;
+  store: Pick<EntryStore, 'pendingRegistrations' | 'confirmPending' | 'clearPending'> & Partial<Pick<EntryStore, 'reconcileConfirmedPending'>>;
   notifier: Pick<DiscordNotifier, 'entered'>;
   intervalSeconds: number;
   pageSize: number;
@@ -68,17 +68,22 @@ export class PendingVerifier {
     }
 
     const bySlug = new Map(entered.map((raffle) => [raffle.slug, raffle]));
-    if (
-      entered.length >= this.deps.pageSize
-      && pending.some((r) => !bySlug.has(r.slug))
-      && this.deps.client.budgetRemaining > EXTRA_PAGE_RESERVE
-    ) {
+    let lastPageLength = entered.length;
+    for (let pageNum = 1; pageNum <= 2; pageNum += 1) {
+      if (
+        lastPageLength < this.deps.pageSize
+        || !pending.some((r) => !bySlug.has(r.slug))
+        || this.deps.client.budgetRemaining <= EXTRA_PAGE_RESERVE
+      ) {
+        break;
+      }
       try {
-        const page1 = await listPendingEntries(this.deps.client as AlphabotClient, {
+        const extra = await listPendingEntries(this.deps.client as AlphabotClient, {
           pageSize: this.deps.pageSize,
-          pageNum: 1,
+          pageNum,
         });
-        for (const raffle of page1) {
+        lastPageLength = extra.length;
+        for (const raffle of extra) {
           if (!bySlug.has(raffle.slug)) bySlug.set(raffle.slug, raffle);
         }
       } catch (error) {
@@ -89,10 +94,11 @@ export class PendingVerifier {
           return { confirmed: 0, expired: 0 };
         }
         if (!(error instanceof BudgetExhaustedError)) {
-          log.warn('Pending verification page 1 fetch failed', {
+          log.warn(`Pending verification page ${pageNum} fetch failed`, {
             message: (error as Error).message,
           });
         }
+        break;
       }
     }
 
@@ -133,6 +139,37 @@ export class PendingVerifier {
         log.info(`Pending registration expired without confirmation for ${record.slug}`, {
           name: record.name,
         });
+      }
+    }
+
+    // Reconcile any older unconfirmed-pending records present in the fetched active list.
+    if (this.deps.store.reconcileConfirmedPending && bySlug.size > 0) {
+      const confirmedMap = new Map<string, number | null>();
+      for (const [slug, raffle] of bySlug) {
+        const st = raffle.entry?.status;
+        if (st !== 'invalid' && st !== 'failed') {
+          confirmedMap.set(slug, raffle.entry?.entries ?? null);
+        }
+      }
+      const promotedSlugs = await this.deps.store.reconcileConfirmedPending(confirmedMap);
+      for (const slug of promotedSlugs) {
+        const matched = bySlug.get(slug);
+        if (!matched) continue;
+        confirmed += 1;
+        const entries = matched.entry?.entries ?? null;
+        log.info(`Reconciled previously unconfirmed pending entry ${slug}`, {
+          name: matched.name,
+          entries,
+        });
+        void this.deps.notifier.entered(matched, {
+          success: true,
+          entries,
+          reason: null,
+          resultMd: null,
+          blockers: [],
+        }).catch((error: Error) => log.warn(`Could not announce confirmed entry ${slug}`, {
+          message: error.message,
+        }));
       }
     }
 

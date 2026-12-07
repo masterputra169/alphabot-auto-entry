@@ -41,6 +41,8 @@ describe('renderResearchHtml', () => {
     expect(html).toContain('id="botStatsPill"');
     expect(html).toContain('id="btnPreviewBookmark"');
     expect(html).toContain('id="btnPreviewDelete"');
+    expect(html).toContain('id="btnPreviewMarket"');
+    expect(html).toContain('/api/research/market');
     expect(html).toContain('md:h-[100dvh]');
     expect(html).toContain('md:overflow-hidden');
     expect(html).toContain('md:h-1/5');

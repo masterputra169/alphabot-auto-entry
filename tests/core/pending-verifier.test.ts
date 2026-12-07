@@ -231,4 +231,48 @@ describe('PendingVerifier', () => {
     expect(store.get('page-1-hit')?.success).toBe(true);
     expect(entered).toHaveBeenCalledOnce();
   });
+
+  it('reconciles older pending_unconfirmed entries when found in filter=pending list', async () => {
+    const confirmedRaffle = {
+      _id: 'old-p',
+      slug: 'old-unconfirmed',
+      name: 'Old Unconfirmed',
+      status: 'active',
+      entry: { status: 'active', entries: 3 },
+    } as RaffleForList;
+
+    const { store, verifier, entered } = await make({
+      pendingList: [confirmedRaffle],
+      budget: 15,
+    });
+
+    await store.record({
+      slug: 'old-unconfirmed',
+      name: 'Old Unconfirmed',
+      at: Date.now() - 3 * 3_600_000,
+      success: false,
+      entries: null,
+      reason: 'pending_unconfirmed',
+      retryAfter: Date.now() + 3_600_000,
+      pendingRegistration: false,
+    });
+
+    // Still needs at least one active pending record to trigger the pending GET call.
+    await store.record({
+      slug: 'fresh-pending',
+      name: 'Fresh Pending',
+      at: Date.now() - 10_000,
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: Date.now() + 6 * 3_600_000,
+      pendingRegistration: true,
+    });
+
+    const result = await verifier.verify();
+    expect(result.confirmed).toBe(1);
+    expect(store.get('old-unconfirmed')?.success).toBe(true);
+    expect(store.get('old-unconfirmed')?.entries).toBe(3);
+    expect(entered).toHaveBeenCalledOnce();
+  });
 });

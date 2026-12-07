@@ -15,10 +15,16 @@ export interface EntryQueueDeps {
   config: AppConfig;
   client: AlphabotClient;
   store: Pick<EntryStore, 'isBlocked' | 'record' | 'get'>;
-  notifier: DiscordNotifier;
+  notifier: Pick<DiscordNotifier, 'entered' | 'skipped' | 'rejected' | 'failed' | 'fatal'>
+    & Partial<Pick<DiscordNotifier, 'phishingBlocked'>>;
   guilds: { getGuildIds: () => Promise<ReadonlySet<string>> };
   sleep?: (ms: number) => Promise<void>;
   onAuthError?: (error: Error) => void;
+  phishingCheck?: (raffle: RaffleWithRequirements) => Promise<{
+    blacklisted: boolean;
+    domain: string | null;
+    source: string | null;
+  }>;
 }
 
 interface QueueItem {
@@ -149,6 +155,34 @@ export class EntryQueue {
     }
 
     this.lastSkip.delete(raffle.slug);
+
+    if (this.deps.phishingCheck) {
+      try {
+        const hit = await this.deps.phishingCheck(raffle);
+        if (hit.blacklisted) {
+          const domain = hit.domain ?? 'unknown';
+          await store.record({
+            slug: raffle.slug,
+            name: raffle.name,
+            at: Date.now(),
+            success: false,
+            entries: null,
+            reason: `phishing_domain:${domain}`,
+            retryAfter: null,
+            projectId: raffle.projectId,
+          });
+          log.warn(`Blocked phishing raffle ${raffle.slug}`, { domain, source: hit.source });
+          if (notifier.phishingBlocked) {
+            announce(raffle.slug, notifier.phishingBlocked(raffle, domain, hit.source));
+          }
+          return;
+        }
+      } catch (error) {
+        log.warn(`Phishing check failed for ${raffle.slug}; continuing`, {
+          message: (error as Error).message,
+        });
+      }
+    }
 
     const input: RegisterInput = { slug: raffle.slug };
     const { mintAddress, discordId, twitterId, telegramId } = config.submission;

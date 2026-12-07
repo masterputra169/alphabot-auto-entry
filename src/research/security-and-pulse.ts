@@ -9,6 +9,39 @@ const DISCORD_TIMEOUT_MS = 6_000;
 const PHISHING_TIMEOUT_MS = 12_000;
 const RDAP_TIMEOUT_MS = 6_000;
 const PHISHING_CACHE_MS = 24 * 3_600_000;
+const SAFE_PLATFORM_HOSTS = new Set([
+  'alphabot.app',
+  'www.alphabot.app',
+  'twitter.com',
+  'www.twitter.com',
+  'x.com',
+  'www.x.com',
+  'discord.gg',
+  'discord.com',
+  'www.discord.com',
+  't.me',
+  'telegram.me',
+]);
+
+export function extractRaffleCandidateUrls(
+  raffle: { weblinkUrl?: string; description?: string },
+): string[] {
+  const seen = new Set<string>();
+  const add = (raw: string | undefined) => {
+    if (!raw) return;
+    const host = extractHostname(raw);
+    if (!host || SAFE_PLATFORM_HOSTS.has(host)) return;
+    seen.add(raw.trim());
+  };
+  add(raffle.weblinkUrl);
+  if (raffle.description) {
+    const matches = raffle.description.match(/https?:\/\/[^\s<>)"']+/gi) ?? [];
+    for (const url of matches) {
+      add(url.replace(/[.,;!?]+$/, ''));
+    }
+  }
+  return [...seen];
+}
 
 export function extractDiscordInviteCode(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
@@ -130,6 +163,24 @@ export class SecurityAndPulseClient {
       phishingSource: phishingHit ? 'MetaMask eth-phishing-detect' : null,
       domainAgeDays,
     };
+  }
+
+  async checkRafflePhishing(
+    raffle: { weblinkUrl?: string; description?: string },
+  ): Promise<{ blacklisted: boolean; domain: string | null; source: string | null }> {
+    const urls = extractRaffleCandidateUrls(raffle);
+    for (const url of urls) {
+      const host = extractHostname(url);
+      if (!host) continue;
+      if (await this.checkPhishing(host)) {
+        return {
+          blacklisted: true,
+          domain: host,
+          source: 'MetaMask eth-phishing-detect',
+        };
+      }
+    }
+    return { blacklisted: false, domain: null, source: null };
   }
 
   private async checkPhishing(host: string): Promise<boolean> {

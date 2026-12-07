@@ -14,7 +14,8 @@ export type SkipReason =
   | 'discord_requirements_unknown'
   | 'blockchain_excluded'
   | 'keyword_excluded'
-  | 'too_few_winners';
+  | 'too_few_winners'
+  | 'phishing_domain';
 
 export interface FilterContext {
   config: AppConfig;

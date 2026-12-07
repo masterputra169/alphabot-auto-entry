@@ -440,4 +440,33 @@ describe('EntryStore', () => {
     expect(store.pendingRegistrationCount).toBe(1);
     expect(store.get('legacyPending')?.pendingRegistration).toBe(true);
   });
+
+  it('excludes active pending registrations from blockedByReason and reconciles pending_unconfirmed entries', async () => {
+    const dir = tempDir();
+    const store = await EntryStore.open(dir);
+    const now = Date.now();
+
+    await store.record({
+      ...rec('active-pending'),
+      success: false,
+      entries: null,
+      reason: "Alphabot request failed: User's registration is pending",
+      retryAfter: now + 6 * 3_600_000,
+      pendingRegistration: true,
+    });
+    expect(store.blockedByReason(now)).toEqual({});
+
+    await store.clearPending('active-pending', now);
+    const cleared = store.get('active-pending');
+    expect(cleared?.reason).toBe('pending_unconfirmed');
+    expect(cleared?.pendingRegistration).toBe(false);
+    expect(cleared?.retryAfter).toBeLessThanOrEqual(now + 2 * 3_600_000);
+    expect(store.blockedByReason(now)).toEqual({ pending_unconfirmed: 1 });
+
+    const promoted = await store.reconcileConfirmedPending(new Map([['active-pending', 4]]));
+    expect(promoted).toEqual(['active-pending']);
+    expect(store.get('active-pending')?.success).toBe(true);
+    expect(store.get('active-pending')?.entries).toBe(4);
+    expect(store.blockedByReason(now)).toEqual({});
+  });
 });

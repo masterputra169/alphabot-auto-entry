@@ -513,4 +513,37 @@ describe('EntryQueue', () => {
       reason: "Alphabot request failed: User's registration is pending",
     });
   });
+
+  it('blocks phishing raffles permanently before registering and alerts Discord', async () => {
+    const phishingBlocked = vi.fn(async () => true);
+    const { queue, post, records } = harness({
+      notifier: {
+        entered: vi.fn(async () => true),
+        rejected: vi.fn(async () => {}),
+        failed: vi.fn(async () => true),
+        fatal: vi.fn(async () => true),
+        phishingBlocked,
+      },
+      phishingCheck: vi.fn(async () => ({
+        blacklisted: true,
+        domain: 'evil-drainer.xyz',
+        source: 'MetaMask eth-phishing-detect',
+      })),
+    });
+
+    queue.submit(raffle(), 'webhook');
+    await queue.idle();
+
+    expect(post).not.toHaveBeenCalled();
+    expect(phishingBlocked).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'r1' }),
+      'evil-drainer.xyz',
+      'MetaMask eth-phishing-detect',
+    );
+    expect(records.get('r1')).toMatchObject({
+      success: false,
+      reason: 'phishing_domain:evil-drainer.xyz',
+      retryAfter: null,
+    });
+  });
 });

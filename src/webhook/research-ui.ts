@@ -471,6 +471,14 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
               </button>
               <button
                 type="button"
+                id="btnPreviewMarket"
+                title="Cek Floor Price & ROI (CoinGecko / Magic Eden)"
+                class="btn-touch inline-flex items-center gap-1.5 px-3 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)]"
+              >
+                <span class="hidden sm:inline">Cek Floor</span>
+              </button>
+              <button
+                type="button"
                 id="btnPreviewDiscord"
                 class="btn-touch inline-flex items-center gap-1.5 px-3 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)]"
               >
@@ -776,6 +784,11 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
           var vm = verdictMeta(r.verdict);
           var mintStr = formatMint(p);
           var supplyStr = p.supply ? 'Supply ' + p.supply : '';
+          if (r.market && r.market.floorNative != null) {
+            var mktBit = 'Floor ' + r.market.floorNative + ' ' + (r.market.nativeSymbol || '')
+              + (r.market.roiLabel ? ' · ' + r.market.roiLabel : '');
+            supplyStr = supplyStr ? (supplyStr + ' · ' + mktBit) : mktBit;
+          }
           var demandStr = p.avgCompetitionRatio != null ? p.avgCompetitionRatio + 'x/slot' : '-';
           var followers = r.social ? formatFollowers(r.social.followers) : null;
           var ethos = (r.social && r.social.ethosScore != null) ? 'E' + r.social.ethosScore : null;
@@ -931,9 +944,16 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
           : 'btn-touch inline-flex items-center justify-center px-2.5 rounded-xl surface-elevated hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]';
         bmIcon.setAttribute('fill', isBm ? 'currentColor' : 'none');
 
+        var mkt = r.market || null;
+        var floorDisplay = (mkt && mkt.floorNative != null)
+          ? mkt.floorNative + ' ' + (mkt.nativeSymbol || '')
+            + (mkt.roiLabel ? ' · ' + mkt.roiLabel : '')
+          : '-';
+
         var metricCards = [
           ['Mint Price', formatMint(p)],
           ['Supply', p.supply || '-'],
+          ['Floor & ROI', floorDisplay],
           ['Raffle & Demand', (p.raffleCount || 0) + 'x · ' + (p.avgCompetitionRatio != null ? p.avgCompetitionRatio + 'x/slot' : '-')],
           ['Followers X', (s && s.followers != null) ? s.followers.toLocaleString('id-ID') : '-'],
           ['Umur Akun X', (s && s.accountAgeDays != null) ? s.accountAgeDays + ' hari' : '-'],
@@ -1279,6 +1299,48 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
         }
       }
 
+      async function refreshMarketForPreview() {
+        if (!activePreviewId) return;
+        var idx = findReportIndex(activePreviewId);
+        if (idx < 0) return;
+        var current = filteredReports[idx];
+        var box = document.getElementById('previewActionStatus');
+        var btn = document.getElementById('btnPreviewMarket');
+        btn.disabled = true;
+        box.classList.remove('hidden');
+        box.textContent = 'Mengecek floor price di CoinGecko / Magic Eden...';
+        try {
+          var res = await fetch('/api/research/market', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: current.id })
+          });
+          var data = await res.json();
+          if (data && data.ok && data.report) {
+            for (var i = 0; i < allReports.length; i++) {
+              if (allReports[i].id === data.report.id) allReports[i] = data.report;
+            }
+            renderList();
+            var newIdx = findReportIndex(data.report.id);
+            if (newIdx >= 0) renderPreviewContent(filteredReports[newIdx], newIdx);
+            if (data.found && data.report.market && data.report.market.floorNative != null) {
+              var m = data.report.market;
+              box.textContent = 'Floor: ' + m.floorNative + ' ' + m.nativeSymbol
+                + (m.floorUsd != null ? ' (~$' + m.floorUsd + ')' : '')
+                + (m.roiLabel ? ' · ' + m.roiLabel : '');
+            } else {
+              box.textContent = 'Data floor belum terdaftar di CoinGecko / Magic Eden untuk collection ini.';
+            }
+          } else {
+            box.textContent = 'Gagal cek floor: ' + ((data && data.error) || 'Request ditolak');
+          }
+        } catch (_e) {
+          box.textContent = 'Gagal menghubungi server untuk cek floor.';
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
       async function deletePreviewReport() {
         if (!activePreviewId) return;
         var idx = findReportIndex(activePreviewId);
@@ -1485,6 +1547,7 @@ export function renderResearchHtml({ authenticated, pinRequired }: ResearchUiOpt
       document.getElementById('btnPreviewBookmark').addEventListener('click', toggleBookmarkForPreview);
       document.getElementById('btnPreviewDelete').addEventListener('click', deletePreviewReport);
       document.getElementById('btnPreviewRefresh').addEventListener('click', function () { runActionForPreview(true, false); });
+      document.getElementById('btnPreviewMarket').addEventListener('click', refreshMarketForPreview);
       document.getElementById('btnPreviewDiscord').addEventListener('click', function () { runActionForPreview(false, true); });
       document.addEventListener('keydown', trapModalFocus);
 

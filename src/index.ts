@@ -13,6 +13,7 @@ import { DiscordNotifier } from './notify/discord.js';
 import { WinAnnouncer } from './notify/win-announcer.js';
 import { ProjectResearcher } from './research/engine.js';
 import { LlmResearchClient } from './research/llm-client.js';
+import { MarketTracker } from './research/market-tracker.js';
 import { MintReminder } from './research/mint-reminder.js';
 import { AlphaRadar } from './research/radar.js';
 import { SecurityAndPulseClient } from './research/security-and-pulse.js';
@@ -79,6 +80,8 @@ async function main(): Promise<void> {
     );
   }
 
+  const pulseClient = new SecurityAndPulseClient();
+
   // Declared before the queue so onAuthError can stop it, assigned right after.
   let poller: Poller | null = null;
 
@@ -89,6 +92,7 @@ async function main(): Promise<void> {
     notifier,
     guilds,
     onAuthError: () => poller?.stop(),
+    phishingCheck: (raffle) => pulseClient.checkRafflePhishing(raffle),
   });
 
   poller = new Poller({ config, client, queue, store });
@@ -111,7 +115,6 @@ async function main(): Promise<void> {
     baseUrl: config.env.llmBaseUrl,
     model: config.env.llmModel,
   });
-  const pulseClient = new SecurityAndPulseClient();
   const researcher = new ProjectResearcher({
     config,
     client,
@@ -129,6 +132,7 @@ async function main(): Promise<void> {
     notifier,
   });
   const mintReminder = new MintReminder({ store: researchStore, notifier });
+  const marketTracker = new MarketTracker({ store: researchStore });
   const wins = new WinAnnouncer({
     store,
     notifier,
@@ -161,6 +165,7 @@ async function main(): Promise<void> {
       researcher,
       radar,
       store: researchStore,
+      refreshMarket: (id) => marketTracker.refreshOne(id),
       capabilities: {
         freeX: xClient.hasFreeProviders,
         llm: llmClient.enabled,
@@ -199,6 +204,7 @@ async function main(): Promise<void> {
   wins.start();
   radar.start();
   mintReminder.start();
+  marketTracker.start();
   pinRotator?.start();
   // The store is rewritten whole on every attempt, so keeping it compact is
   // what keeps that cost flat as the weeks go by.
@@ -226,7 +232,8 @@ async function main(): Promise<void> {
     .then(() => blockers.refresh())
     .then(() => { if (digest) sendDigest(); })
     .then(() => radar.scan())
-    .then(() => mintReminder.check());
+    .then(() => mintReminder.check())
+    .then(() => marketTracker.refreshDue());
   // A win delivered while the container was restarting is only findable by
   // asking, and a restart is exactly what just happened.
   void wins.retryPending().then(() => wins.reconcile());
@@ -239,6 +246,7 @@ async function main(): Promise<void> {
     wins.stop();
     radar.stop();
     mintReminder.stop();
+    marketTracker.stop();
     pinRotator?.stop();
     clearInterval(compaction);
     if (digest) clearInterval(digest);

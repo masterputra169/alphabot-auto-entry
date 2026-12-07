@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { log } from '../logger.js';
-import type { ResearchReport, ResearchTrigger, ResearchVerdict } from './types.js';
+import type { MarketSnapshot, ResearchReport, ResearchTrigger, ResearchVerdict } from './types.js';
 
 const FILE_NAME = 'research.json';
 
@@ -70,6 +70,7 @@ export class ResearchStore {
       ...(report.bookmarked !== undefined ? {} : (prev?.bookmarked !== undefined ? { bookmarked: prev.bookmarked } : {})),
       ...(report.reminded24hAt !== undefined ? {} : (prev?.reminded24hAt !== undefined ? { reminded24hAt: prev.reminded24hAt } : {})),
       ...(report.reminded1hAt !== undefined ? {} : (prev?.reminded1hAt !== undefined ? { reminded1hAt: prev.reminded1hAt } : {})),
+      ...(report.market !== undefined ? {} : (prev?.market !== undefined ? { market: prev.market } : {})),
     };
     this.reports.set(report.id, merged);
     await this.save();
@@ -88,6 +89,15 @@ export class ResearchStore {
     if (!this.reports.delete(id)) return false;
     await this.save();
     return true;
+  }
+
+  async setMarket(id: string, market: MarketSnapshot | null): Promise<ResearchReport | null> {
+    const existing = this.reports.get(id);
+    if (!existing) return null;
+    const updated: ResearchReport = { ...existing, market };
+    this.reports.set(id, updated);
+    await this.save();
+    return updated;
   }
 
   async markReminded(id: string, window: '24h' | '1h', ts: number): Promise<void> {

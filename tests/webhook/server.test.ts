@@ -398,4 +398,48 @@ describe('server', () => {
     const authHealthBody = await authHealth.json() as Record<string, unknown>;
     expect(authHealthBody).toHaveProperty('entered');
   });
+
+  it('serves POST /api/research/market to refresh floor price & ROI', async () => {
+    const refreshMarket = vi.fn(async (id: string) => ({
+      found: true,
+      report: {
+        id,
+        market: {
+          collectionId: 'alpha',
+          marketplace: 'coingecko',
+          floorNative: 0.25,
+          nativeSymbol: 'ETH',
+          floorUsd: 750,
+          volume24hUsd: 5000,
+          change24hPct: 5,
+          listedCount: null,
+          roiMultiple: 5,
+          roiLabel: '5x (+400%)',
+          fetchedAt: Date.now(),
+        },
+      } as never,
+    }));
+
+    const { base } = start({
+      research: {
+        researcher: { researchManual: vi.fn() } as never,
+        radar: { scan: vi.fn(async () => []) } as never,
+        store: { list: () => [], size: 0 } as never,
+        refreshMarket,
+        capabilities: { freeX: true, llm: false, llmModel: null, sorsa: false, twitterApiIo: false },
+      },
+    });
+
+    const res = await fetch(`${base}/api/research/market`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'alpha-1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; found: boolean; report: { id: string } };
+    expect(body.ok).toBe(true);
+    expect(body.found).toBe(true);
+    expect(body.report.id).toBe('alpha-1');
+    expect(refreshMarket).toHaveBeenCalledWith('alpha-1');
+  });
 });

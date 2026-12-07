@@ -76,20 +76,22 @@ export class EntryStore {
     }
 
     const now = Date.now();
+    let normalized = false;
     for (const [slug, record] of records) {
-      if (
-        record.pendingRegistration === undefined
-        && !record.success
-        && !record.won
-        && isPendingRegistrationMessage(record.reason)
-        && (now - record.at) < MIGRATE_PENDING_WINDOW_MS
-      ) {
-        records.set(slug, { ...record, pendingRegistration: true });
+      if (!record.success && !record.won && isPendingRegistrationMessage(record.reason)) {
+        if (record.pendingRegistration === undefined && (now - record.at) < MIGRATE_PENDING_WINDOW_MS) {
+          records.set(slug, { ...record, pendingRegistration: true });
+          normalized = true;
+        } else if (record.pendingRegistration !== true) {
+          records.set(slug, { ...record, pendingRegistration: false, reason: 'pending_unconfirmed' });
+          normalized = true;
+        }
       }
     }
 
     const store = new EntryStore(filePath, records);
     const dropped = await store.prune();
+    if (normalized && dropped === 0) await store.save();
     if (dropped > 0) log.info(`Forgot ${dropped} raffles that were retryable again`);
     return store;
   }
@@ -165,12 +167,54 @@ export class EntryStore {
   }
 
   /** Marks a pending registration as unconfirmed after its verification window expires. */
-  async clearPending(slug: string): Promise<void> {
+  async clearPending(slug: string, now: number = Date.now()): Promise<void> {
     const existing = this.records.get(slug);
     if (!existing || !existing.pendingRegistration) return;
 
-    this.records.set(slug, { ...existing, pendingRegistration: false });
+    const cappedRetry = Math.min(
+      existing.retryAfter ?? Number.MAX_SAFE_INTEGER,
+      now + 2 * 3_600_000,
+    );
+    this.records.set(slug, {
+      ...existing,
+      pendingRegistration: false,
+      reason: 'pending_unconfirmed',
+      retryAfter: cappedRetry,
+    });
     await this.save();
+  }
+
+  /**
+   * Promotes any pending or unconfirmed-pending records that appear in
+   * Alphabot's active-entry list (`filter=pending`) to confirmed entries.
+   */
+  async reconcileConfirmedPending(
+    slugsWithEntries: ReadonlyMap<string, number | null>,
+  ): Promise<string[]> {
+    const promoted: string[] = [];
+    for (const [slug, record] of this.records) {
+      if (record.success || record.won) continue;
+      if (
+        !record.pendingRegistration
+        && record.reason !== 'pending_unconfirmed'
+        && !isPendingRegistrationMessage(record.reason)
+      ) {
+        continue;
+      }
+      if (!slugsWithEntries.has(slug)) continue;
+      const entries = slugsWithEntries.get(slug) ?? null;
+      this.records.set(slug, {
+        ...record,
+        success: true,
+        entries,
+        reason: null,
+        retryAfter: null,
+        pendingRegistration: false,
+      });
+      promoted.push(slug);
+    }
+    if (promoted.length > 0) await this.save();
+    return promoted;
   }
 
   /**
@@ -309,7 +353,7 @@ export class EntryStore {
   blockedByReason(now: number = Date.now()): Record<string, number> {
     const counts: Record<string, number> = {};
     for (const record of this.records.values()) {
-      if (record.success || record.won || !this.isBlocked(record.slug, now)) continue;
+      if (record.success || record.won || record.pendingRegistration || !this.isBlocked(record.slug, now)) continue;
       const key = record.reason ?? 'unknown';
       counts[key] = (counts[key] ?? 0) + 1;
     }

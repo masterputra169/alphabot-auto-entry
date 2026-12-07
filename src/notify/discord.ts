@@ -177,6 +177,17 @@ export class DiscordNotifier {
     });
   }
 
+  async phishingBlocked(raffle: RaffleForList, domain: string, source: string | null): Promise<boolean> {
+    return this.send({
+      title: `Phishing blocked: ${raffle.name}`,
+      url: raffleUrl(raffle.slug),
+      description: `Auto-entry diblokir karena domain **${domain}** terdaftar dalam blacklist **${source ?? 'phishing blacklist'}**.`,
+      color: COLOR_FATAL,
+      fields: raffleFields(raffle),
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   /**
    * The one message that asks something of the owner.
    *

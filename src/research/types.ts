@@ -31,6 +31,20 @@ export interface SecuritySignals {
   domainAgeDays: number | null;
 }
 
+export interface MarketSnapshot {
+  collectionId: string;
+  marketplace: 'coingecko' | 'magiceden';
+  floorNative: number | null;
+  nativeSymbol: string;
+  floorUsd: number | null;
+  volume24hUsd: number | null;
+  change24hPct: number | null;
+  listedCount: number | null;
+  roiMultiple: number | null;
+  roiLabel: string | null;
+  fetchedAt: number;
+}
+
 export interface SocialSnapshot {
   handle: string;
   followers: number | null;
@@ -118,4 +132,5 @@ export interface ResearchReport {
   reminded1hAt?: number | null;
   discordPulse?: DiscordPulse | null;
   security?: SecuritySignals | null;
+  market?: MarketSnapshot | null;
 }

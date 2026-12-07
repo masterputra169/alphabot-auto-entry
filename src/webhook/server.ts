@@ -19,6 +19,7 @@ import type { WinAnnouncer } from '../notify/win-announcer.js';
 import type { ProjectResearcher } from '../research/engine.js';
 import type { AlphaRadar } from '../research/radar.js';
 import type { ResearchStore } from '../research/store.js';
+import type { ResearchReport } from '../research/types.js';
 import { handleEvent } from './handlers.js';
 import { renderResearchHtml } from './research-ui.js';
 import { verifyWebhook } from './verify.js';
@@ -38,6 +39,7 @@ export interface ServerDeps {
     researcher: Pick<ProjectResearcher, 'researchManual'>;
     radar: Pick<AlphaRadar, 'scan'>;
     store: Pick<ResearchStore, 'list' | 'size'> & Partial<Pick<ResearchStore, 'setBookmark' | 'deleteReport'>>;
+    refreshMarket?: (id: string) => Promise<{ report: ResearchReport | null; found: boolean }>;
     capabilities: {
       freeX?: boolean;
       llm: boolean;
@@ -362,6 +364,7 @@ export function createServer(deps: ServerDeps): Server {
       || url.pathname === '/api/radar/run'
       || url.pathname === '/api/research/bookmark'
       || url.pathname === '/api/research/delete'
+      || url.pathname === '/api/research/market'
     ) {
       if (!isResearchAuthenticated(req)) {
         send(res, 401, JSON.stringify({ ok: false, error: 'Unauthorized' }), 'application/json');
@@ -455,6 +458,31 @@ export function createServer(deps: ServerDeps): Server {
               ? await research.store.deleteReport(body.id.trim())
               : false;
             send(res, 200, JSON.stringify({ ok: true, deleted }), 'application/json');
+          })
+          .catch((error: Error) => {
+            send(res, 400, JSON.stringify({ ok: false, error: error.message }), 'application/json');
+          });
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/research/market') {
+        void readBody(req)
+          .then(async (raw) => {
+            const body = JSON.parse(raw || '{}') as { id?: string };
+            if (!body.id?.trim()) {
+              send(res, 400, JSON.stringify({ ok: false, error: 'id is required' }), 'application/json');
+              return;
+            }
+            if (!research.refreshMarket) {
+              send(res, 503, JSON.stringify({ ok: false, error: 'Market tracker is not enabled.' }), 'application/json');
+              return;
+            }
+            const result = await research.refreshMarket(body.id.trim());
+            if (!result.report) {
+              send(res, 404, JSON.stringify({ ok: false, error: 'Report not found' }), 'application/json');
+              return;
+            }
+            send(res, 200, JSON.stringify({ ok: true, found: result.found, report: result.report }), 'application/json');
           })
           .catch((error: Error) => {
             send(res, 400, JSON.stringify({ ok: false, error: error.message }), 'application/json');
