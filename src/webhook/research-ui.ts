@@ -811,6 +811,15 @@ export function renderResearchHtml({ authenticated, pinRequired, mode = 'admin' 
             triggerLabel(r.trigger)
           ].filter(Boolean).join(' · ');
 
+          var deltaBadge = '';
+          if (typeof r.scoreDelta === 'number' && r.scoreDelta !== 0) {
+            var deltaCls = r.scoreDelta > 0
+              ? 'text-[var(--status-good-text)]'
+              : 'text-[var(--status-bad-text)]';
+            var deltaLabel = r.scoreDelta > 0 ? ('\\u25B2+' + r.scoreDelta) : ('\\u25BC' + r.scoreDelta);
+            deltaBadge = '<span class="ml-1 text-[10px] font-semibold ' + deltaCls + '">' + esc(deltaLabel) + '</span>';
+          }
+
           rowsHtml += '<button type="button" role="listitem" data-report-id="' + esc(r.id) + '" '
             + 'aria-haspopup="dialog" '
             + 'class="row-item w-full text-left px-4 py-1.5 grid grid-cols-12 items-center gap-3 min-h-[54px] md:min-h-0 md:h-1/5 shrink-0">'
@@ -834,7 +843,7 @@ export function renderResearchHtml({ authenticated, pinRequired, mode = 'admin' 
             + '  <div class="col-span-4 md:col-span-3 flex items-center justify-end gap-2.5">'
             + '    <span class="hidden sm:inline-flex px-2 py-0.5 rounded-md text-[10px] mono font-semibold uppercase ' + vm.cls + '">' + esc(vm.label) + '</span>'
             + '    <div class="text-right">'
-            + '      <div class="text-sm font-bold mono text-[var(--text-primary)]">' + esc(r.overallScore) + '</div>'
+            + '      <div class="text-sm font-bold mono text-[var(--text-primary)]">' + esc(r.overallScore) + deltaBadge + '</div>'
             + '      <div class="text-[10px] mono ' + confidenceClass(r.confidence) + '">' + esc(r.confidence) + '</div>'
             + '    </div>'
             + '    <svg class="w-4 h-4 text-[var(--text-muted)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -931,15 +940,26 @@ export function renderResearchHtml({ authenticated, pinRequired, mode = 'admin' 
           p.twitterHandle ? '@' + p.twitterHandle : null,
           p.blockchain || 'Unknown Chain',
           triggerLabel(r.trigger),
-          formatDateTime(r.researchedAt)
+          formatDateTime(r.researchedAt),
+          r.lastRefreshedAt
+            ? ('Update ' + formatDateTime(r.lastRefreshedAt) + (r.lastRefreshKind === 'full' ? ' (Full)' : ' (Light)'))
+            : null
         ].filter(Boolean);
         document.getElementById('previewSubtitle').textContent = subParts.join(' · ');
 
+        var previewDeltaHtml = '';
+        if (typeof r.scoreDelta === 'number' && r.scoreDelta !== 0) {
+          var pDeltaCls = r.scoreDelta > 0 ? 'text-[var(--status-good-text)]' : 'text-[var(--status-bad-text)]';
+          var pDeltaLabel = r.scoreDelta > 0 ? ('\\u25B2+' + r.scoreDelta) : ('\\u25BC' + r.scoreDelta);
+          previewDeltaHtml = '<span class="ml-1.5 text-xs font-semibold ' + pDeltaCls + '">' + esc(pDeltaLabel) + '</span>';
+        }
         document.getElementById('previewScore').innerHTML = esc(r.overallScore)
-          + '<span class="text-xs font-normal text-[var(--text-muted)]">/100</span>';
+          + '<span class="text-xs font-normal text-[var(--text-muted)]">/100</span>'
+          + previewDeltaHtml;
         var confEl = document.getElementById('previewConfidence');
         confEl.className = 'text-[11px] mono ' + confidenceClass(r.confidence);
-        confEl.textContent = 'Confidence: ' + (r.confidence || 'LOW');
+        confEl.textContent = 'Confidence: ' + (r.confidence || 'LOW')
+          + (r.previousVerdict && r.previousVerdict !== r.verdict ? ' (dari ' + r.previousVerdict + ')' : '');
 
         document.getElementById('previewCounter').textContent = idx >= 0
           ? (idx + 1) + ' / ' + filteredReports.length

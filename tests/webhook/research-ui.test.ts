@@ -56,6 +56,8 @@ describe('renderResearchHtml', () => {
     expect(html).toContain('aria-labelledby="previewTitle"');
     expect(html).toContain('id="btnLogout"');
     expect(html).toContain('prefers-reduced-motion');
+    expect(html).toContain('scoreDelta');
+    expect(html).toContain('lastRefreshedAt');
 
     // No structural emoji icons in UI chrome.
     expect(html).not.toMatch(/[🔍🚀✨🤖📊🔥⚠️✅❤🔁👁]/u);

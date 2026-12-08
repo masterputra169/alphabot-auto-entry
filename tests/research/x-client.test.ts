@@ -308,4 +308,33 @@ describe('XResearchClient', () => {
     const snap = await client.lookup('AlphaMint');
     expect(snap?.matchedAlphaCallers).toEqual(['cookerflips', 'pastelalpha']);
   });
+
+  it('skips Sorsa and twitterapi.io when includePaidProviders is false (Light Refresh)', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.sorsa.io/') || url.startsWith('https://api.twitterapi.io/')) {
+        throw new Error(`Paid provider should be skipped on Light Refresh: ${url}`);
+      }
+      if (url === 'https://api.fxtwitter.com/Moonterium') {
+        return new Response(JSON.stringify({
+          user: { followers: 2200, following: 10, tweets: 30, description: 'Free check' },
+        }), { status: 200 });
+      }
+      if (url === 'https://api.ethos.network/api/v2/user/by/x/Moonterium') {
+        return new Response(JSON.stringify({ score: 1510 }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new XResearchClient({
+      sorsaApiKey: 'sorsa-key',
+      twitterApiIoKey: 'twio-key',
+      enableFreeProviders: true,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const snap = await client.lookup('Moonterium', { includePaidProviders: false });
+    expect(snap?.followers).toBe(2200);
+    expect(snap?.ethosScore).toBe(1510);
+    expect(snap?.sources).toEqual(['fxtwitter', 'ethos']);
+  });
 });

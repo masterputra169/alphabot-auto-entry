@@ -114,6 +114,15 @@ export interface FactorScores {
   mintPricing: FactorScore;
 }
 
+export interface CachedLlmSnapshot {
+  mutualsAndFounder: FactorScore;
+  narrativeAndMeta: FactorScore;
+  techAndUniqueness: FactorScore;
+  summary: string;
+  greenFlags: string[];
+  redFlags: string[];
+}
+
 export interface ResearchReport {
   id: string;
   trigger: ResearchTrigger;
@@ -136,4 +145,10 @@ export interface ResearchReport {
   discordPulse?: DiscordPulse | null;
   security?: SecuritySignals | null;
   market?: MarketSnapshot | null;
+  lastRefreshedAt?: number | null;
+  lastRefreshKind?: 'light' | 'full' | null;
+  scoreDelta?: number | null;
+  previousVerdict?: ResearchVerdict | null;
+  preMintRefreshedAt?: number | null;
+  cachedLlm?: CachedLlmSnapshot | null;
 }

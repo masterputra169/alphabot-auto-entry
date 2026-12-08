@@ -167,9 +167,14 @@ export class XResearchClient {
     return this.hasFreeProviders || this.hasSorsa || this.hasTwitterApiIo;
   }
 
-  async lookup(rawHandle: string): Promise<SocialSnapshot | null> {
+  async lookup(
+    rawHandle: string,
+    opts: { includePaidProviders?: boolean } = {},
+  ): Promise<SocialSnapshot | null> {
+    const includePaid = opts.includePaidProviders !== false;
     const handle = extractTwitterHandle(rawHandle);
     if (!handle || !this.enabled) return null;
+    if (!includePaid && !this.hasFreeProviders) return null;
 
     const snapshot: SocialSnapshot = {
       handle,
@@ -208,10 +213,10 @@ export class XResearchClient {
       }
     }
 
-    if (this.sorsaApiKey) {
+    if (includePaid && this.sorsaApiKey) {
       await this.enrichFromSorsa(handle, snapshot);
     }
-    if (this.twitterApiIoKey) {
+    if (includePaid && this.twitterApiIoKey) {
       await this.enrichFromTwitterApiIo(handle, snapshot);
     }
 

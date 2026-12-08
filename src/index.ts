@@ -18,6 +18,7 @@ import { MarketTracker } from './research/market-tracker.js';
 import { MintReminder } from './research/mint-reminder.js';
 import { AlphaRadar } from './research/radar.js';
 import { SecurityAndPulseClient } from './research/security-and-pulse.js';
+import { SmartRefresher } from './research/smart-refresh.js';
 import { ResearchStore } from './research/store.js';
 import { XResearchClient } from './research/x-client.js';
 import { ResearchPinRotator } from './webhook/pin-rotator.js';
@@ -144,6 +145,14 @@ async function main(): Promise<void> {
   });
   const mintReminder = new MintReminder({ store: researchStore, notifier });
   const marketTracker = new MarketTracker({ store: researchStore });
+  const smartRefresher = new SmartRefresher({
+    config,
+    store: researchStore,
+    researcher,
+    xClient,
+    pulseClient,
+    notifier,
+  });
   const wins = new WinAnnouncer({
     store,
     notifier,
@@ -216,6 +225,7 @@ async function main(): Promise<void> {
   radar.start();
   mintReminder.start();
   marketTracker.start();
+  smartRefresher.start();
   pinRotator?.start();
   // The store is rewritten whole on every attempt, so keeping it compact is
   // what keeps that cost flat as the weeks go by.
@@ -244,7 +254,8 @@ async function main(): Promise<void> {
     .then(() => { if (digest) sendDigest(); })
     .then(() => radar.scan())
     .then(() => mintReminder.check())
-    .then(() => marketTracker.refreshDue());
+    .then(() => marketTracker.refreshDue())
+    .then(() => smartRefresher.refreshDue());
   // A win delivered while the container was restarting is only findable by
   // asking, and a restart is exactly what just happened.
   void wins.retryPending().then(() => wins.reconcile());
@@ -258,6 +269,7 @@ async function main(): Promise<void> {
     radar.stop();
     mintReminder.stop();
     marketTracker.stop();
+    smartRefresher.stop();
     pinRotator?.stop();
     clearInterval(compaction);
     if (digest) clearInterval(digest);

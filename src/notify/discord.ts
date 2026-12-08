@@ -389,6 +389,63 @@ export class DiscordNotifier {
     }, { url: targetUrl });
   }
 
+  /** Sends an anti-spam diff alert when Smart Refresh detects material verdict/score/security shifts. */
+  async researchUpdate(opts: {
+    prev: ResearchReport;
+    updated: ResearchReport;
+    kind: 'light' | 'full';
+    reasons: string[];
+  }): Promise<boolean> {
+    const targetUrl = this.researchWebhookUrl ?? this.webhookUrl;
+    if (!targetUrl) return true;
+
+    const { prev, updated, kind, reasons } = opts;
+    const p = updated.project;
+    const delta = updated.overallScore - prev.overallScore;
+    const deltaText = delta > 0 ? `▲+${delta}` : (delta < 0 ? `▼${delta}` : '0');
+    const verdictText = prev.verdict === updated.verdict
+      ? `\`${updated.verdict}\` (tetap)`
+      : `\`${prev.verdict}\` -> \`${updated.verdict}\``;
+
+    const fields: EmbedField[] = [
+      { name: 'Skor', value: `**${prev.overallScore} -> ${updated.overallScore}** (${deltaText})`, inline: true },
+      { name: 'Verdict', value: verdictText, inline: true },
+      { name: 'Mode Refresh', value: kind === 'full' ? 'Full (X + LLM)' : 'Light (Gratis)', inline: true },
+    ];
+
+    if (reasons.length > 0) {
+      fields.push({
+        name: 'Perubahan Terdeteksi',
+        value: reasons.slice(0, 6).map((r) => `• ${r}`).join('\n').slice(0, 1024),
+        inline: false,
+      });
+    }
+
+    const links: string[] = [];
+    if (p.slug && !p.projectKey.startsWith('x:') && !p.projectKey.startsWith('manual:')) {
+      links.push(`[Alphabot](${raffleUrl(p.slug)})`);
+    }
+    if (p.twitterHandle) links.push(`[X (@${p.twitterHandle})](https://x.com/${p.twitterHandle})`);
+    if (updated.social?.websiteUrl) links.push(`[Website](${updated.social.websiteUrl})`);
+    if (p.discordUrl) links.push(`[Discord](${p.discordUrl})`);
+    if (links.length > 0) {
+      fields.push({ name: 'Links', value: links.join(' • '), inline: false });
+    }
+
+    const validUrl = p.slug && !p.projectKey.startsWith('x:') && !p.projectKey.startsWith('manual:')
+      ? raffleUrl(p.slug)
+      : undefined;
+
+    return this.send({
+      title: `🔄 Update Riset: ${p.name}`.slice(0, 256),
+      url: validUrl,
+      description: updated.summary.slice(0, 500),
+      color: verdictColor(updated.verdict),
+      fields,
+      timestamp: new Date().toISOString(),
+    }, { url: targetUrl });
+  }
+
   /** Waits for alerts still queued, so a shutdown does not discard them. */
   async flush(): Promise<void> {
     await this.sender.drain();

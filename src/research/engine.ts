@@ -150,6 +150,7 @@ export class ProjectResearcher {
       security,
       now: now(),
     });
+    if (llm) report.cachedLlm = llm;
 
     await this.deps.store.saveReport(report);
 

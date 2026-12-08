@@ -71,6 +71,7 @@ export class ResearchStore {
       ...(report.reminded24hAt !== undefined ? {} : (prev?.reminded24hAt !== undefined ? { reminded24hAt: prev.reminded24hAt } : {})),
       ...(report.reminded1hAt !== undefined ? {} : (prev?.reminded1hAt !== undefined ? { reminded1hAt: prev.reminded1hAt } : {})),
       ...(report.market !== undefined ? {} : (prev?.market !== undefined ? { market: prev.market } : {})),
+      ...(report.preMintRefreshedAt !== undefined ? {} : (prev?.preMintRefreshedAt !== undefined ? { preMintRefreshedAt: prev.preMintRefreshedAt } : {})),
     };
     this.reports.set(report.id, merged);
     await this.save();

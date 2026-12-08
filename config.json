@@ -43,6 +43,10 @@
     "radarMaxProjectsPerCycle": 5,
     "radarMinEntries": 25,
     "cacheHours": 72,
+    "smartRefreshEnabled": true,
+    "smartRefreshIntervalHours": 12,
+    "smartRefreshMaxPerCycle": 5,
+    "smartRefreshMaxFullPerDay": 4,
     "watchedKols": [
       "frankdegods",
       "dingalingts",
