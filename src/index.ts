@@ -12,6 +12,7 @@ import { log, registerSecret } from './logger.js';
 import { DiscordNotifier } from './notify/discord.js';
 import { WinAnnouncer } from './notify/win-announcer.js';
 import { ProjectResearcher } from './research/engine.js';
+import { CalendarSync } from './research/calendar-sync.js';
 import { mergeCtDatabase } from './research/ct-database.js';
 import { LlmResearchClient } from './research/llm-client.js';
 import { MarketTracker } from './research/market-tracker.js';
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
   registerSecret(loaded.env.mintWebhookUrl);
   registerSecret(loaded.env.pinWebhookUrl);
   registerSecret(loaded.env.researchPin);
+  registerSecret(loaded.env.calendarIcsUrl);
   registerSecret(loaded.env.llmApiKey);
   registerSecret(loaded.env.sorsaApiKey);
   registerSecret(loaded.env.twitterApiIoKey);
@@ -146,6 +148,12 @@ async function main(): Promise<void> {
     notifier,
   });
   const mintReminder = new MintReminder({ store: researchStore, notifier });
+  const calendarSync = new CalendarSync({
+    icsUrl: config.env.calendarIcsUrl,
+    dataDir: config.env.dataDir,
+    store: researchStore,
+    notifier,
+  });
   const marketTracker = new MarketTracker({ store: researchStore });
   const smartRefresher = new SmartRefresher({
     config,
@@ -225,6 +233,7 @@ async function main(): Promise<void> {
   blockers.start();
   wins.start();
   radar.start();
+  calendarSync.start();
   mintReminder.start();
   marketTracker.start();
   smartRefresher.start();
@@ -256,6 +265,7 @@ async function main(): Promise<void> {
     .then(() => blockers.refresh())
     .then(() => { if (digest) sendDigest(); })
     .then(() => radar.scan())
+    .then(() => calendarSync.sync())
     .then(() => mintReminder.check())
     .then(() => marketTracker.refreshDue())
     .then(() => smartRefresher.refreshDue());
@@ -270,6 +280,7 @@ async function main(): Promise<void> {
     blockers.stop();
     wins.stop();
     radar.stop();
+    calendarSync.stop();
     mintReminder.stop();
     marketTracker.stop();
     smartRefresher.stop();

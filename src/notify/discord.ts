@@ -397,6 +397,62 @@ export class DiscordNotifier {
     }, { url: targetUrl });
   }
 
+  /** Sends an H-24h or H-1h reminder for an upcoming Alphabot Mint Calendar (.ics) event. */
+  async calendarMintReminder(opts: {
+    name: string;
+    mintDate: number;
+    twitterHandle: string | null;
+    projectUrl: string | null;
+    window: '24h' | '1h';
+    matchedReport?: ResearchReport | null;
+  }): Promise<boolean> {
+    const targetUrl = this.mintWebhookUrl ?? this.researchWebhookUrl ?? this.webhookUrl;
+    if (!targetUrl) return true;
+
+    const mintUnix = Math.floor(opts.mintDate / 1000);
+    const titlePrefix = opts.window === '1h' ? '⏰ Mint Calendar 1 Jam Lagi:' : '🗓️ Mint Calendar H-1:';
+    const fields: EmbedField[] = [
+      { name: 'Jadwal Mint', value: `<t:${mintUnix}:F> (<t:${mintUnix}:R>)`, inline: true },
+    ];
+
+    if (opts.matchedReport) {
+      fields.push({
+        name: 'Hasil Riset Bot',
+        value: `\`${opts.matchedReport.verdict}\` (${opts.matchedReport.overallScore}/100)`,
+        inline: true,
+      });
+      fields.push({
+        name: 'Mint Info',
+        value: formatMintDetails(opts.matchedReport),
+        inline: false,
+      });
+    } else {
+      fields.push({
+        name: 'Sumber',
+        value: 'Alphabot Mint Calendar',
+        inline: true,
+      });
+    }
+
+    const links: string[] = [];
+    if (opts.projectUrl) links.push(`[Alphabot Project](${opts.projectUrl})`);
+    if (opts.twitterHandle) links.push(`[X (@${opts.twitterHandle})](https://x.com/${opts.twitterHandle})`);
+    if (links.length > 0) {
+      fields.push({ name: 'Links', value: links.join(' • '), inline: false });
+    }
+
+    return this.send({
+      title: `${titlePrefix} ${opts.name}`.slice(0, 256),
+      url: opts.projectUrl ?? undefined,
+      description: opts.matchedReport
+        ? opts.matchedReport.summary.slice(0, 500)
+        : 'Jadwal mint terdeteksi dari Alphabot Mint Calendar Anda.',
+      color: opts.window === '1h' ? COLOR_WIN : COLOR_INFO,
+      fields,
+      timestamp: new Date().toISOString(),
+    }, { url: targetUrl });
+  }
+
   /** Sends an anti-spam diff alert when Smart Refresh detects material verdict/score/security shifts. */
   async researchUpdate(opts: {
     prev: ResearchReport;

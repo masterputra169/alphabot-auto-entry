@@ -101,6 +101,18 @@ export class ResearchStore {
     return updated;
   }
 
+  async setMintDate(id: string, mintDate: number): Promise<ResearchReport | null> {
+    const existing = this.reports.get(id);
+    if (!existing || existing.project.mintDate === mintDate) return existing ?? null;
+    const updated: ResearchReport = {
+      ...existing,
+      project: { ...existing.project, mintDate },
+    };
+    this.reports.set(id, updated);
+    await this.save();
+    return updated;
+  }
+
   async markReminded(id: string, window: '24h' | '1h', ts: number): Promise<void> {
     const existing = this.reports.get(id);
     if (!existing) return;

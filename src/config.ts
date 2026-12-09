@@ -95,6 +95,7 @@ export interface EnvConfig {
   pinWebhookUrl: string | null;
   researchPin: string | null;
   researchPinRotateHours: number;
+  calendarIcsUrl: string | null;
   llmProvider: 'gemini' | 'openai' | null;
   llmApiKey: string | null;
   llmBaseUrl: string | null;
@@ -227,6 +228,10 @@ export function loadConfig(opts: LoadOptions = {}): AppConfig {
       pinWebhookUrl: optional(env.DISCORD_PIN_WEBHOOK_URL),
       researchPin: optional(env.RESEARCH_PIN),
       researchPinRotateHours,
+      calendarIcsUrl: (() => {
+        const rawUrl = optional(env.ALPHABOT_CALENDAR_ICS_URL);
+        return rawUrl ? rawUrl.replace(/^webcal:\/\//i, 'https://') : null;
+      })(),
       llmProvider,
       llmApiKey,
       llmBaseUrl: llmBaseUrl.replace(/\/+$/, ''),
