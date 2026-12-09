@@ -41,6 +41,7 @@ async function main(): Promise<void> {
   registerSecret(loaded.env.discordClientSecret);
   registerSecret(loaded.env.notifyWebhookUrl);
   registerSecret(loaded.env.winWebhookUrl);
+  registerSecret(loaded.env.blockerWebhookUrl);
   registerSecret(loaded.env.rafflePassword);
   registerSecret(loaded.env.researchWebhookUrl);
   registerSecret(loaded.env.mintWebhookUrl);
@@ -61,6 +62,7 @@ async function main(): Promise<void> {
   const notifier = new DiscordNotifier({
     webhookUrl: config.env.notifyWebhookUrl,
     winWebhookUrl: config.env.winWebhookUrl,
+    blockerWebhookUrl: config.env.blockerWebhookUrl,
     researchWebhookUrl: config.env.researchWebhookUrl,
     mintWebhookUrl: config.env.mintWebhookUrl,
     pinWebhookUrl: config.env.pinWebhookUrl,
@@ -238,8 +240,9 @@ async function main(): Promise<void> {
   // part of the yield only the owner can move. Sent on startup too, because a
   // weekly timer on a service that redeploys would never fire.
   const sendDigest = (): void => {
-    const top = blockers.ranked.slice(0, config.notify.blockerDigestSize);
-    void notifier.blockers(top, blockers.pending);
+    const dayMs = 24 * 3_600_000;
+    const top = blockers.rankedWithin(dayMs).slice(0, config.notify.blockerDigestSize);
+    void notifier.blockers(top, blockers.pendingWithin(dayMs));
   };
   const digestHours = config.notify.blockerDigestHours;
   const digest = digestHours > 0

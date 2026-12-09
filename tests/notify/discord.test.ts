@@ -219,8 +219,15 @@ describe('DiscordNotifier', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('posts a digest naming the servers worth joining', async () => {
-    const { notifier, fetchImpl } = make();
+  it('posts a digest naming the servers worth joining to dedicated blockerWebhookUrl', async () => {
+    const fetchImpl = vi.fn(async () => ok());
+    const blockerUrl = 'https://discord.com/api/webhooks/blockers';
+    const notifier = new DiscordNotifier({
+      webhookUrl: 'https://discord.com/api/webhooks/main',
+      blockerWebhookUrl: blockerUrl,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      delivery: { minIntervalMs: 0, sleep: async () => {} },
+    });
 
     await notifier.blockers([
       {
@@ -232,11 +239,14 @@ describe('DiscordNotifier', () => {
       },
     ], 293);
 
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [calledUrl] = fetchImpl.mock.calls[0] as unknown as [string];
+    expect(calledUrl).toBe(blockerUrl);
     const embed = bodyOf(fetchImpl).embeds[0];
-    expect(embed.title).toContain('worth joining');
+    expect(embed.title).toContain('Wajib Join');
     const field = embed.fields[0];
     expect(field.name).toContain('Habibi Alpha');
-    expect(field.name).toContain('4');
+    expect(field.name).toContain('4 raffle/hari');
     // The cheapest role is the one that actually unblocks the raffles.
     expect(field.value).toContain('Circle');
     expect(field.value).not.toContain('SUPER HABIBI');

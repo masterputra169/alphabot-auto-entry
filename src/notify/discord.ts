@@ -60,6 +60,8 @@ export interface NotifierOptions {
   webhookUrl: string | null;
   /** Channel dedicated to wins. Wins fall back to `webhookUrl` when unset. */
   winWebhookUrl?: string | null;
+  /** Optional channel dedicated to daily required Discord server alerts. */
+  blockerWebhookUrl?: string | null;
   /** Optional channel dedicated to NFT research & Alpha Radar digests. */
   researchWebhookUrl?: string | null;
   /** Optional channel dedicated to H-24h / H-1h Mint Reminders. */
@@ -90,6 +92,7 @@ function raffleFields(raffle: RaffleForList): EmbedField[] {
 export class DiscordNotifier {
   private readonly webhookUrl: string | null;
   private readonly winWebhookUrl: string | null;
+  private readonly blockerWebhookUrl: string | null;
   private readonly researchWebhookUrl: string | null;
   private readonly mintWebhookUrl: string | null;
   private readonly pinWebhookUrl: string | null;
@@ -99,6 +102,7 @@ export class DiscordNotifier {
   constructor(options: NotifierOptions) {
     this.webhookUrl = options.webhookUrl;
     this.winWebhookUrl = options.winWebhookUrl ?? null;
+    this.blockerWebhookUrl = options.blockerWebhookUrl ?? null;
     this.researchWebhookUrl = options.researchWebhookUrl ?? null;
     this.mintWebhookUrl = options.mintWebhookUrl ?? null;
     this.pinWebhookUrl = options.pinWebhookUrl ?? null;
@@ -197,28 +201,32 @@ export class DiscordNotifier {
    */
   async blockers(servers: BlockingServer[], pending: number): Promise<boolean> {
     if (servers.length === 0) return true;
+    const targetUrl = this.blockerWebhookUrl ?? this.webhookUrl;
+    if (!targetUrl) return true;
 
-    const fields: EmbedField[] = servers.map((server) => ({
-      name: `${server.label} — ${server.raffles} raffle${server.raffles === 1 ? '' : 's'}`,
+    const fields: EmbedField[] = servers.slice(0, 25).map((server, idx) => ({
+      name: `${idx + 1}. ${server.label} — ${server.raffles} raffle/hari`,
       value: [
         // Roles are alternatives, not a checklist, so only the cheapest matters.
         server.roles.length > 0
-          ? `Cheapest role: **${server.roles[0]?.name}**`
-          : 'Membership is enough',
-        server.invite ?? 'No invite published',
+          ? `Role termurah: **${server.roles[0]?.name}**`
+          : 'Membership saja (tanpa role khusus)',
+        server.invite
+          ? `🔗 [Join Discord](${server.invite}) — ${server.invite}`
+          : 'Link invite belum dipublikasikan Alphabot',
       ].join('\n'),
       inline: false,
     }));
 
     return this.send({
-      title: 'Servers worth joining',
+      title: '📌 Grup Discord Wajib Join (24 Jam Terakhir)',
       description: pending > 0
-        ? `${pending} more blocked raffles have not been looked up yet.`
-        : undefined,
+        ? `Urutan berdasarkan jumlah raffle per hari dalam 24 jam terakhir • Masih ada **${pending}** raffle yang belum dicek server-nya.`
+        : 'Urutan berdasarkan jumlah raffle per hari dalam 24 jam terakhir.',
       color: COLOR_INFO,
       fields,
       timestamp: new Date().toISOString(),
-    });
+    }, { url: targetUrl });
   }
 
   /** Sends a structured NFT project research report (on win or manual trigger). */

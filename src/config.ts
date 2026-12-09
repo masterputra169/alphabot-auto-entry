@@ -85,6 +85,8 @@ export interface EnvConfig {
   notifyWebhookUrl: string | null;
   /** Channel dedicated to wins. Falls back to `notifyWebhookUrl` when unset. */
   winWebhookUrl: string | null;
+  /** Channel dedicated to daily required Discord server alerts. Falls back to `notifyWebhookUrl`. */
+  blockerWebhookUrl: string | null;
   /** Sent as message content beside a win embed, e.g. `@everyone`, so it pings. */
   winMention: string | null;
   rafflePassword: string | null;
@@ -217,6 +219,7 @@ export function loadConfig(opts: LoadOptions = {}): AppConfig {
       discordClientSecret: optional(env.DISCORD_CLIENT_SECRET),
       notifyWebhookUrl: optional(env.DISCORD_NOTIFY_WEBHOOK_URL),
       winWebhookUrl: optional(env.DISCORD_WIN_WEBHOOK_URL),
+      blockerWebhookUrl: optional(env.DISCORD_BLOCKER_WEBHOOK_URL),
       winMention: optional(env.DISCORD_WIN_MENTION),
       rafflePassword: optional(env.RAFFLE_PASSWORD),
       researchWebhookUrl: optional(env.DISCORD_RESEARCH_WEBHOOK_URL),

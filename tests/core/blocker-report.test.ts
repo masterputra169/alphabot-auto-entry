@@ -338,4 +338,50 @@ describe('BlockerReport', () => {
     // The cache was dropped with the raffle, so it is looked up afresh.
     expect(get).toHaveBeenCalledOnce();
   });
+
+  it('filters rankedWithin and pendingWithin strictly to the 24-hour window', async () => {
+    const now = 1_700_100_000_000;
+    const dayMs = 24 * 3_600_000;
+    const records: Record<string, { at: number; projectId?: string }> = {
+      'recent-1': { at: now - 2 * 3_600_000 },
+      'recent-2': { at: now - 10 * 3_600_000 },
+      'old-1': { at: now - 30 * 3_600_000 },
+      'recent-pending': { at: now - 1 * 3_600_000 },
+      'old-pending': { at: now - 40 * 3_600_000 },
+    };
+    const requirements: Record<string, { id: string; label: string; inviteLink?: string }[]> = {
+      'recent-1': [{ id: 'g1', label: 'Daily Hub', inviteLink: 'https://discord.gg/daily' }],
+      'recent-2': [{ id: 'g1', label: 'Daily Hub', inviteLink: 'https://discord.gg/daily' }],
+      'old-1': [{ id: 'g1', label: 'Daily Hub', inviteLink: 'https://discord.gg/daily' }],
+    };
+
+    const report = new BlockerReport({
+      config: config({ maxResolvesPerCycle: 3 }),
+      client: {
+        get: vi.fn(async (path: string) => {
+          const slug = decodeURIComponent(path.replace('raffles/', ''));
+          return { raffle: { slug, discordServerRoles: requirements[slug] } };
+        }),
+        budgetRemaining: 27,
+      } as never,
+      store: {
+        blockedSlugs: () => Object.keys(records),
+        get: (slug: string) => records[slug],
+      } as never,
+    });
+
+    await report.refresh();
+
+    expect(report.ranked[0]?.raffles).toBe(3);
+    expect(report.rankedWithin(dayMs, now)).toEqual([
+      {
+        id: 'g1',
+        label: 'Daily Hub',
+        raffles: 2,
+        invite: 'https://discord.gg/daily',
+        roles: [],
+      },
+    ]);
+    expect(report.pendingWithin(dayMs, now)).toBe(1);
+  });
 });

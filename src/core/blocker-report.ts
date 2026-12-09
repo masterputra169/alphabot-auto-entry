@@ -82,9 +82,38 @@ export class BlockerReport {
 
   /** Servers ranked by how many currently-blocked raffles each one holds up. */
   get ranked(): BlockingServer[] {
+    return this.aggregateServers(this.deps.store.blockedSlugs('discord'));
+  }
+
+  /**
+   * Servers ranked by how many currently-blocked raffles were recorded within
+   * the given window (e.g. 24h = 1 day), sorted highest raffle count first.
+   */
+  rankedWithin(windowMs: number, now: number = Date.now()): BlockingServer[] {
+    const cutoff = now - windowMs;
+    const slugs = this.deps.store.blockedSlugs('discord', now).filter((slug) => {
+      const record = this.deps.store.get(slug);
+      return typeof record?.at === 'number' && record.at >= cutoff;
+    });
+    return this.aggregateServers(slugs);
+  }
+
+  /** How many blocked raffles within the given window have not been looked up yet. */
+  pendingWithin(windowMs: number, now: number = Date.now()): number {
+    const cutoff = now - windowMs;
+    return this.deps.store
+      .blockedSlugs('discord', now)
+      .filter((slug) => {
+        if (this.examined.has(slug)) return false;
+        const record = this.deps.store.get(slug);
+        return typeof record?.at === 'number' && record.at >= cutoff;
+      }).length;
+  }
+
+  private aggregateServers(slugs: readonly string[]): BlockingServer[] {
     const counts = new Map<string, BlockingServer>();
 
-    for (const slug of this.deps.store.blockedSlugs('discord')) {
+    for (const slug of slugs) {
       for (const server of this.servers.get(slug) ?? []) {
         const seen = counts.get(server.id);
         if (!seen) {
