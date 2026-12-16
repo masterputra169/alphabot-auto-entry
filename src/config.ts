@@ -205,7 +205,7 @@ export function loadConfig(opts: LoadOptions = {}): AppConfig {
   const llmModel = optional(env.LLM_MODEL)
     ?? (llmProvider === 'gemini'
       ? 'gemini-2.5-flash'
-      : (llmBaseUrl.includes('vikey.ai') ? 'deepseek-chat' : 'deepseek/deepseek-chat'));
+      : (llmBaseUrl.includes('vikey.ai') ? 'deepseek/deepseek-v4.1-flash-1214' : 'deepseek/deepseek-chat'));
 
   return Object.freeze({
     ...file,

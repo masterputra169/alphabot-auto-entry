@@ -152,7 +152,7 @@ describe('loadConfig', () => {
     expect(cfg.env.llmProvider).toBe('openai');
     expect(cfg.env.llmApiKey).toBe('vk-123');
     expect(cfg.env.llmBaseUrl).toBe('https://api.vikey.ai/v1');
-    expect(cfg.env.llmModel).toBe('deepseek-chat');
+    expect(cfg.env.llmModel).toBe('deepseek/deepseek-v4.1-flash-1214');
   });
 
   it('respects custom LLM_MODEL with VIKEY_API_KEY', () => {
@@ -173,7 +173,7 @@ describe('loadConfig', () => {
     expect(cfg.env.llmProvider).toBe('openai');
     expect(cfg.env.llmApiKey).toBe('vk-explicit');
     expect(cfg.env.llmBaseUrl).toBe('https://api.vikey.ai/v1');
-    expect(cfg.env.llmModel).toBe('deepseek-chat');
+    expect(cfg.env.llmModel).toBe('deepseek/deepseek-v4.1-flash-1214');
   });
 
   it('keeps GEMINI_API_KEY and OPENROUTER_API_KEY precedence intact', () => {
